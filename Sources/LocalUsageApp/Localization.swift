@@ -76,27 +76,11 @@ struct L10n {
     var sourceUnavailable: String { t("Source disabled or scanning", "数据源未启用或正在扫描") }
     var overviewTitle: String { t("Usage Overview", "全部用量总览") }
 
-    func overviewSubtitle(sourceCount: Int) -> String {
-        if language == .zhHans {
-            return "本地只读扫描 · \(sourceCount) 个账号/目录 · 默认离线"
-        }
-        let unit = sourceCount == 1 ? "source" : "sources"
-        return "Read-only local scan · \(sourceCount) \(unit) · Offline by default"
-    }
-
     var totalConsumptionTitle: String { t("Total Consumption", "总消耗汇总") }
     var totalConsumptionSubtitle: String {
         t("Combined across all enabled Claude, AGY & Cursor sources", "合并全部启用的 Claude / AGY / Cursor 数据源")
     }
-    var localOfflineBadge: String { t("Local Offline", "本地离线") }
     var accountsAndDirectoriesHeading: String { t("Accounts & Directories", "各账号与目录明细") }
-
-    func sourceDetailSubtitle(path: String, badge: String, durationMs: Int) -> String {
-        if language == .zhHans {
-            return "\(path) · \(badge) · 耗时 \(durationMs)ms"
-        }
-        return "\(path) · \(badge) · \(durationMs)ms"
-    }
 
     // MARK: - Top Action Bar
 
@@ -105,10 +89,6 @@ struct L10n {
         language == .zhHans ? "\(days) 天" : "\(days)d"
     }
     var refreshButton: String { t("Refresh", "刷新") }
-
-    func lastUpdatedLine(relative: String, durationMs: Int) -> String {
-        language == .zhHans ? "更新于 \(relative) · 耗时 \(durationMs)ms" : "Updated \(relative) · \(durationMs)ms"
-    }
 
     // MARK: - Empty State
 

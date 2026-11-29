@@ -121,7 +121,7 @@ struct DashboardWindowView: View {
             VStack(alignment: .leading, spacing: 18) {
                 topActionBar(
                     title: t.overviewTitle,
-                    subtitle: t.overviewSubtitle(sourceCount: store.enabledSnapshots.count)
+                    subtitle: nil
                 )
 
                 // Hero 2x2 KPI + 31d rounded bars card (matching reference screenshot)
@@ -129,7 +129,7 @@ struct DashboardWindowView: View {
                     title: t.totalConsumptionTitle,
                     subtitle: t.totalConsumptionSubtitle,
                     provider: nil,
-                    accuracyBadge: t.localOfflineBadge,
+                    accuracyBadge: nil,
                     summary: summary,
                     accentColor: BrandPalette.overviewTeal,
                     compact: false
@@ -168,7 +168,7 @@ struct DashboardWindowView: View {
                                             title: snap.source.displayName,
                                             subtitle: abbreviatePath(snap.source.path),
                                             provider: snap.source.provider,
-                                            accuracyBadge: snap.accuracy.badgeLabel(language: store.language),
+                                            accuracyBadge: nil,
                                             summary: store.summary(for: snap),
                                             accentColor: BrandPalette.seriesColor(index: colorIndex[snap.id] ?? 0),
                                             compact: true,
@@ -242,17 +242,12 @@ struct DashboardWindowView: View {
         let t = store.l10n
         let summary = store.summary(for: snap)
         let accent = BrandPalette.color(for: snap.source.provider)
-        let badge = snap.accuracy.badgeLabel(language: store.language)
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 topActionBar(
                     title: snap.source.displayName,
-                    subtitle: t.sourceDetailSubtitle(
-                        path: abbreviatePath(snap.source.path),
-                        badge: badge,
-                        durationMs: snap.scanDurationMs
-                    )
+                    subtitle: abbreviatePath(snap.source.path)
                 )
 
                 if let warning = snap.warning {
@@ -268,7 +263,7 @@ struct DashboardWindowView: View {
                     title: snap.source.displayName,
                     subtitle: abbreviatePath(snap.source.path),
                     provider: snap.source.provider,
-                    accuracyBadge: badge,
+                    accuracyBadge: nil,
                     summary: summary,
                     accentColor: accent,
                     compact: false
@@ -300,25 +295,17 @@ struct DashboardWindowView: View {
 
     // MARK: - Subcomponents
 
-    private func topActionBar(title: String, subtitle: String) -> some View {
+    private func topActionBar(title: String, subtitle: String?) -> some View {
         let t = store.l10n
         return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(BrandPalette.textPrimary)
-                Text(subtitle)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(BrandPalette.labelMuted)
-                if let updated = store.lastUpdated {
-                    TimelineView(.periodic(from: .now, by: 30)) { _ in
-                        Text(t.lastUpdatedLine(
-                            relative: UsageFormat.relativeTime(updated, language: store.language),
-                            durationMs: store.lastTotalDurationMs
-                        ))
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(BrandPalette.labelMuted.opacity(0.8))
-                    }
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(BrandPalette.labelMuted)
                 }
             }
 

@@ -248,7 +248,6 @@ struct MenuBarPanelView: View {
                         .foregroundStyle(BrandPalette.labelMuted)
                         .lineLimit(1)
                     Spacer()
-                    BadgeChip(text: snap.accuracy.badgeLabel(language: store.language))
                 }
                 MetricRow(
                     label: t.kpiToday,
