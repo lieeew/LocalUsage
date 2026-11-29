@@ -71,7 +71,9 @@ final class UsageStore {
     var statusNotice: StatusNotice?
     var launchAtLogin: Bool = false
     var isSyncingPricing: Bool = false
+    var isRebuildingCache: Bool = false
     var pricingMetadata: PricingCatalogMetadata = PricingCatalog.loadEffective().metadata
+    var cacheStats: UsageCacheStore.CacheStats = UsageCacheStore.CacheStats()
 
     var language: AppLanguage {
         config.language
@@ -85,15 +87,28 @@ final class UsageStore {
         statusNotice.map { l10n.statusText($0) }
     }
 
-    private let claudeScanner = ClaudeScanner()
-    private let agyScanner = AntigravityScanner()
-    private let cursorScanner = CursorLocalScanner()
+    private let cacheStore: UsageCacheStore
+    private let claudeScanner: ClaudeScanner
+    private let agyScanner: AntigravityScanner
+    private let cursorScanner: CursorLocalScanner
     private var refreshTimer: Timer?
 
     init() {
-        self.config = AccountConfigManager.loadOrDiscover()
+        let store = UsageCacheStore()
+        self.cacheStore = store
+        self.claudeScanner = ClaudeScanner(cacheStore: store)
+        self.agyScanner = AntigravityScanner(cacheStore: store)
+        self.cursorScanner = CursorLocalScanner(cacheStore: store)
+
+        let loadedConfig = AccountConfigManager.loadOrDiscover()
+        self.config = loadedConfig
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
-        self.pricingMetadata = PricingCatalog.loadEffective(customRates: self.config.customRates).metadata
+        self.pricingMetadata = PricingCatalog.loadEffective(customRates: loadedConfig.customRates).metadata
+
+        // Hydrate dashboard immediately from persisted SQLite snapshots before live incremental sync runs.
+        self.snapshots = store.loadAnyCachedSnapshots(for: loadedConfig.sources.filter(\.isEnabled))
+        self.cacheStats = store.stats()
+
         scheduleRefreshTimer()
         Task {
             await refreshAll()
@@ -154,9 +169,10 @@ final class UsageStore {
         let claude = self.claudeScanner
         let agy = self.agyScanner
         let cursor = self.cursorScanner
+        let dbStore = self.cacheStore
 
-        let results: [SourceUsageSnapshot] = await Task.detached(priority: .utility) {
-            await withTaskGroup(of: (Int, SourceUsageSnapshot).self) { group in
+        let (results, stats): ([SourceUsageSnapshot], UsageCacheStore.CacheStats) = await Task.detached(priority: .utility) {
+            let snapshots: [SourceUsageSnapshot] = await withTaskGroup(of: (Int, SourceUsageSnapshot).self) { group in
                 for (index, source) in activeSources.enumerated() {
                     group.addTask {
                         let snap: SourceUsageSnapshot
@@ -177,9 +193,11 @@ final class UsageStore {
                 }
                 return ordered.sorted { $0.0 < $1.0 }.map(\.1)
             }
+            return (snapshots, dbStore.stats())
         }.value
 
         self.snapshots = results
+        self.cacheStats = stats
         self.lastUpdated = Date()
         self.lastTotalDurationMs = Int(Date().timeIntervalSince(started) * 1000.0)
         self.isScanning = false
@@ -245,10 +263,34 @@ final class UsageStore {
 
     func removeSource(id: String) {
         config.sources.removeAll { $0.id == id }
+        cacheStore.deleteSource(sourceId: id)
+        cacheStats = cacheStore.stats()
         if case .source(let sid) = selectedNav, sid == id {
             selectedNav = .overview
         }
         saveConfigAndRefresh()
+    }
+
+    func rebuildCache() async {
+        guard !isScanning, !isRebuildingCache else { return }
+        isRebuildingCache = true
+        defer { isRebuildingCache = false }
+
+        let dbStore = self.cacheStore
+        let claude = self.claudeScanner
+        let agy = self.agyScanner
+        let cursor = self.cursorScanner
+
+        await Task.detached(priority: .utility) {
+            dbStore.clearAll()
+            claude.clearMemoryCache()
+            agy.clearMemoryCache()
+            cursor.clearMemoryCache()
+        }.value
+
+        self.cacheStats = cacheStore.stats()
+        await refreshAll()
+        self.statusNotice = .cacheRebuilt
     }
 
     func importCursorCSV() {

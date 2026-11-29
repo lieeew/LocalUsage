@@ -1,6 +1,9 @@
+import Darwin
 import Foundation
 
 public final class ClaudeScanner: @unchecked Sendable {
+    private static let tailHashWindowBytes = 64
+
     private struct ClaudeEntry: Sendable {
         let timestamp: Date
         let tokens: TokenUsage
@@ -23,16 +26,43 @@ public final class ClaudeScanner: @unchecked Sendable {
         let requestId: String?
     }
 
+    private struct IntraFileKey: Hashable {
+        let messageId: String
+        let requestId: String?
+        let isSidechain: Bool
+    }
+
+    private let cacheStore: UsageCacheStore?
     private let cacheLock = NSLock()
     private var fileCache: [String: CachedFile] = [:]
 
-    public init() {}
+    public init(cacheStore: UsageCacheStore? = nil) {
+        self.cacheStore = cacheStore
+    }
+
+    public func clearMemoryCache() {
+        cacheLock.lock()
+        fileCache.removeAll()
+        cacheLock.unlock()
+    }
 
     public func scan(
         source: TrackedSource,
         daysBack: Int = 95,
         pricing: PricingCatalog = .bundled,
         now: Date = Date()
+    ) -> SourceUsageSnapshot {
+        if let cacheStore, cacheStore.isAvailable {
+            return scanWithCacheStore(cacheStore, source: source, daysBack: daysBack, pricing: pricing, now: now)
+        }
+        return scanInMemory(source: source, daysBack: daysBack, pricing: pricing, now: now)
+    }
+
+    private func scanInMemory(
+        source: TrackedSource,
+        daysBack: Int,
+        pricing: PricingCatalog,
+        now: Date
     ) -> SourceUsageSnapshot {
         let started = Date()
         let rootURL = resolveRootDirectory(source.path)
@@ -91,6 +121,150 @@ public final class ClaudeScanner: @unchecked Sendable {
         )
     }
 
+    private func scanWithCacheStore(
+        _ store: UsageCacheStore,
+        source: TrackedSource,
+        daysBack: Int,
+        pricing: PricingCatalog,
+        now: Date
+    ) -> SourceUsageSnapshot {
+        let started = Date()
+        let rootURL = resolveRootDirectory(source.path)
+        let projectsURL = rootURL.appendingPathComponent("projects")
+        let since = DateUtils.startOfLocalDay(daysAgo: max(1, daysBack), from: now)
+        let todayKey = DateUtils.localDayKey(from: now)
+        let tzId = TimeZone.current.identifier
+
+        let projectsExists = FileManager.default.fileExists(atPath: projectsURL.path)
+        let warning: SourceWarning? = projectsExists ? nil : .missingProjectsDirectory
+
+        var files = discoverJSONLFiles(in: projectsURL)
+        files.sort { $0.url.path < $1.url.path }
+
+        let existingStamps = store.loadIndexedFiles(sourceId: source.id, provider: "claude")
+        let seenDiskPaths = Set(files.map { $0.url.path })
+
+        var missingPaths: [String] = []
+        for (path, stamp) in existingStamps where !stamp.isMissing && !seenDiskPaths.contains(path) {
+            missingPaths.append(path)
+        }
+
+        if files.isEmpty && existingStamps.isEmpty {
+            return SourceUsageSnapshot(
+                source: source,
+                accuracy: .exactLocalLog,
+                dailyByDate: [:],
+                scannedAt: Date(),
+                scanDurationMs: elapsedMs(since: started),
+                warning: warning
+            )
+        }
+
+        var fullReplacements: [UsageCacheStore.ClaudeFileReplacement] = []
+        var tailAppends: [UsageCacheStore.ClaudeFileTailAppend] = []
+
+        for file in files {
+            if file.mtime < since {
+                continue
+            }
+            let path = file.url.path
+            let mtimeUs = UsageCacheStore.timestampUs(from: file.mtime)
+
+            if let cached = existingStamps[path],
+               !cached.isMissing,
+               cached.fileSize == file.size,
+               cached.mtimeUs == mtimeUs {
+                continue
+            }
+
+            let inode = fileInode(atPath: path)
+            if let cached = existingStamps[path],
+               cached.inode != 0,
+               cached.inode == inode,
+               cached.parsedOffset > 0,
+               file.size > cached.parsedOffset,
+               let tailResult = tryParseTailAppend(
+                   at: file.url,
+                   previousOffset: cached.parsedOffset,
+                   expectedTailHash: cached.tailHash,
+                   currentSize: file.size
+               ) {
+                let compactNew = deduplicateIntraFile(tailResult.entries).map(toCachedEntry)
+                tailAppends.append(UsageCacheStore.ClaudeFileTailAppend(
+                    fileId: cached.id,
+                    filePath: path,
+                    fileSize: file.size,
+                    mtimeUs: mtimeUs,
+                    inode: inode,
+                    parsedOffset: tailResult.newOffset,
+                    tailHash: tailResult.newTailHash,
+                    newEntries: compactNew
+                ))
+            } else {
+                let parsed = parseFileWithTailMeta(at: file.url)
+                let compact = deduplicateIntraFile(parsed.entries).map(toCachedEntry)
+                fullReplacements.append(UsageCacheStore.ClaudeFileReplacement(
+                    filePath: path,
+                    fileSize: file.size,
+                    mtimeUs: mtimeUs,
+                    inode: inode,
+                    parsedOffset: parsed.parsedOffset,
+                    tailHash: parsed.tailHash,
+                    entries: compact
+                ))
+            }
+        }
+
+        let hasDataChanges = !fullReplacements.isEmpty || !tailAppends.isEmpty
+        if hasDataChanges || !missingPaths.isEmpty {
+            store.upsertClaudeUpdates(
+                sourceId: source.id,
+                fullReplacements: fullReplacements,
+                tailAppends: tailAppends,
+                missingPaths: missingPaths
+            )
+        }
+
+        // Fast path: zero usage data changed on disk and materialized snapshot matches pricing/day/timezone.
+        if !hasDataChanges,
+           var cachedSnap = store.loadCachedSnapshot(
+               sourceId: source.id,
+               daysBack: daysBack,
+               pricingFingerprint: pricing.fingerprint,
+               timezoneId: tzId,
+               dayKey: todayKey
+           ),
+           cachedSnap.warning == warning {
+            cachedSnap.source = source
+            cachedSnap.scannedAt = Date()
+            cachedSnap.scanDurationMs = elapsedMs(since: started)
+            return cachedSnap
+        }
+
+        // Query a 1-day buffer before `since` so cross-file deduplication at the window boundary stays exact.
+        let querySinceMs = UsageCacheStore.timestampMs(from: since) - 86_400_000
+        let storedEntries = store.loadClaudeEntries(sourceId: source.id, sinceMs: querySinceMs).map(fromCachedEntry)
+        let deduped = deduplicate(storedEntries)
+        let daily = aggregate(entries: deduped, since: since, pricing: pricing)
+
+        let snapshot = SourceUsageSnapshot(
+            source: source,
+            accuracy: .exactLocalLog,
+            dailyByDate: daily,
+            scannedAt: Date(),
+            scanDurationMs: elapsedMs(since: started),
+            warning: warning
+        )
+        store.saveSnapshot(
+            snapshot,
+            daysBack: daysBack,
+            pricingFingerprint: pricing.fingerprint,
+            timezoneId: tzId,
+            dayKey: todayKey
+        )
+        return snapshot
+    }
+
     private func resolveRootDirectory(_ rawPath: String) -> URL {
         let expanded = DateUtils.expandTilde(rawPath)
         let url = URL(fileURLWithPath: expanded)
@@ -136,6 +310,72 @@ public final class ClaudeScanner: @unchecked Sendable {
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
             return []
         }
+        return parseLines(in: data)
+    }
+
+    private func parseFileWithTailMeta(at url: URL) -> (entries: [ClaudeEntry], parsedOffset: UInt64, tailHash: UInt64) {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+            return ([], 0, 0)
+        }
+        let entries = parseLines(in: data)
+        let offset = UInt64(data.count)
+        let tailHash = computeTailHash(of: data)
+        return (entries, offset, tailHash)
+    }
+
+    private func tryParseTailAppend(
+        at url: URL,
+        previousOffset: UInt64,
+        expectedTailHash: UInt64,
+        currentSize: UInt64
+    ) -> (entries: [ClaudeEntry], newOffset: UInt64, newTailHash: UInt64)? {
+        guard previousOffset > 0, currentSize > previousOffset else { return nil }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+
+        let window = min(previousOffset, UInt64(Self.tailHashWindowBytes))
+        let checkStart = previousOffset - window
+        do {
+            try handle.seek(toOffset: checkStart)
+            let prefixPlusDelta = try handle.readToEnd() ?? Data()
+            let windowInt = Int(window)
+            guard prefixPlusDelta.count > windowInt else { return nil }
+
+            let prefixSlice = prefixPlusDelta.prefix(windowInt)
+            guard UsageCacheStore.fnv1a64(prefixSlice) == expectedTailHash else {
+                return nil
+            }
+
+            let deltaData = prefixPlusDelta.subdata(in: windowInt..<prefixPlusDelta.count)
+            // Ensure previousOffset sits on a line boundary (either previous char or first appended char is '\n').
+            let prevEndedWithNewline = prefixSlice.last == 0x0A
+            let deltaStartsWithNewline = deltaData.first == 0x0A
+            guard prevEndedWithNewline || deltaStartsWithNewline else {
+                return nil
+            }
+
+            let entries = parseLines(in: deltaData)
+            let newOffset = checkStart + UInt64(prefixPlusDelta.count)
+            let newTailHash = computeTailHash(of: prefixPlusDelta)
+            return (entries, newOffset, newTailHash)
+        } catch {
+            return nil
+        }
+    }
+
+    private func computeTailHash(of data: Data) -> UInt64 {
+        guard !data.isEmpty else { return 0 }
+        let len = min(data.count, Self.tailHashWindowBytes)
+        return UsageCacheStore.fnv1a64(data.suffix(len))
+    }
+
+    private func fileInode(atPath path: String) -> UInt64 {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return 0 }
+        return UInt64(st.st_ino)
+    }
+
+    private func parseLines(in data: Data) -> [ClaudeEntry] {
         var entries: [ClaudeEntry] = []
         data.withUnsafeBytes { rawBuffer in
             guard let base = rawBuffer.bindMemory(to: UInt8.self).baseAddress else { return }
@@ -335,6 +575,55 @@ public final class ClaudeScanner: @unchecked Sendable {
             messageIndex[msgId, default: []].append(idx)
         }
         return deduped
+    }
+
+    private func deduplicateIntraFile(_ entries: [ClaudeEntry]) -> [ClaudeEntry] {
+        var out: [ClaudeEntry] = []
+        out.reserveCapacity(entries.count)
+        var indexByKey: [IntraFileKey: Int] = [:]
+
+        for entry in entries {
+            guard let msgId = entry.messageId else {
+                out.append(entry)
+                continue
+            }
+            let key = IntraFileKey(messageId: msgId, requestId: entry.requestId, isSidechain: entry.isSidechain)
+            if let idx = indexByKey[key] {
+                if shouldReplace(candidate: entry, existing: out[idx]) {
+                    out[idx] = entry
+                }
+            } else {
+                indexByKey[key] = out.count
+                out.append(entry)
+            }
+        }
+        return out
+    }
+
+    private func toCachedEntry(_ entry: ClaudeEntry) -> UsageCacheStore.CachedClaudeEntry {
+        UsageCacheStore.CachedClaudeEntry(
+            timestampMs: UsageCacheStore.timestampMs(from: entry.timestamp),
+            tokens: entry.tokens,
+            messageId: entry.messageId,
+            requestId: entry.requestId,
+            isSidechain: entry.isSidechain,
+            hasSpeed: entry.hasSpeed,
+            costUSD: entry.costUSD,
+            model: entry.model
+        )
+    }
+
+    private func fromCachedEntry(_ entry: UsageCacheStore.CachedClaudeEntry) -> ClaudeEntry {
+        ClaudeEntry(
+            timestamp: Date(timeIntervalSince1970: TimeInterval(entry.timestampMs) / 1000.0),
+            tokens: entry.tokens,
+            messageId: entry.messageId,
+            requestId: entry.requestId,
+            isSidechain: entry.isSidechain,
+            hasSpeed: entry.hasSpeed,
+            costUSD: entry.costUSD,
+            model: entry.model
+        )
     }
 
     private func shouldReplace(candidate: ClaudeEntry, existing: ClaudeEntry) -> Bool {

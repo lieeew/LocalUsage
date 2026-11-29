@@ -21,16 +21,37 @@ public final class AntigravityScanner: @unchecked Sendable {
         let events: [ResolvedEvent]
     }
 
+    private let cacheStore: UsageCacheStore?
     private let cacheLock = NSLock()
     private var dbCache: [String: CachedDB] = [:]
 
-    public init() {}
+    public init(cacheStore: UsageCacheStore? = nil) {
+        self.cacheStore = cacheStore
+    }
+
+    public func clearMemoryCache() {
+        cacheLock.lock()
+        dbCache.removeAll()
+        cacheLock.unlock()
+    }
 
     public func scan(
         source: TrackedSource,
         daysBack: Int = 95,
         pricing: PricingCatalog = .bundled,
         now: Date = Date()
+    ) -> SourceUsageSnapshot {
+        if let cacheStore, cacheStore.isAvailable {
+            return scanWithCacheStore(cacheStore, source: source, daysBack: daysBack, pricing: pricing, now: now)
+        }
+        return scanInMemory(source: source, daysBack: daysBack, pricing: pricing, now: now)
+    }
+
+    private func scanInMemory(
+        source: TrackedSource,
+        daysBack: Int,
+        pricing: PricingCatalog,
+        now: Date
     ) -> SourceUsageSnapshot {
         let started = Date()
         let convDir = resolveConversationsDir(source.path)
@@ -94,6 +115,138 @@ public final class AntigravityScanner: @unchecked Sendable {
             scanDurationMs: elapsedMs(since: started),
             warning: nil
         )
+    }
+
+    private func scanWithCacheStore(
+        _ store: UsageCacheStore,
+        source: TrackedSource,
+        daysBack: Int,
+        pricing: PricingCatalog,
+        now: Date
+    ) -> SourceUsageSnapshot {
+        let started = Date()
+        let convDir = resolveConversationsDir(source.path)
+        let since = DateUtils.startOfLocalDay(daysAgo: max(1, daysBack), from: now)
+        let todayKey = DateUtils.localDayKey(from: now)
+        let tzId = TimeZone.current.identifier
+
+        let convExists = FileManager.default.fileExists(atPath: convDir.path)
+        let warning: SourceWarning? = convExists ? nil : .missingConversationsDirectory
+
+        let dbURLs = discoverDatabases(in: convDir)
+        let existingStamps = store.loadIndexedFiles(sourceId: source.id, provider: "antigravity")
+        let seenDiskPaths = Set(dbURLs.map(\.path))
+
+        var missingPaths: [String] = []
+        for (path, stamp) in existingStamps where !stamp.isMissing && !seenDiskPaths.contains(path) {
+            missingPaths.append(path)
+        }
+
+        if dbURLs.isEmpty && existingStamps.isEmpty {
+            return SourceUsageSnapshot(
+                source: source,
+                accuracy: .exactLocalLog,
+                dailyByDate: [:],
+                scannedAt: Date(),
+                scanDurationMs: elapsedMs(since: started),
+                warning: warning
+            )
+        }
+
+        var replacements: [UsageCacheStore.AGYFileReplacement] = []
+
+        for url in dbURLs {
+            let meta = fileStamp(for: url)
+            let effectiveMtime = max(meta.dbMtime, meta.walMtime ?? .distantPast)
+            if effectiveMtime < since {
+                continue
+            }
+
+            let path = url.path
+            let dbMtimeUs = UsageCacheStore.timestampUs(from: meta.dbMtime)
+            let walMtimeUs = meta.walMtime.map { UsageCacheStore.timestampUs(from: $0) } ?? 0
+
+            if let cached = existingStamps[path],
+               !cached.isMissing,
+               cached.fileSize == meta.dbSize,
+               cached.mtimeUs == dbMtimeUs,
+               cached.walSize == meta.walSize,
+               cached.walMtimeUs == walMtimeUs {
+                continue
+            }
+
+            let parsedEvents = readDatabase(at: url, fallbackDate: effectiveMtime).map { ev in
+                UsageCacheStore.CachedAGYEvent(
+                    timestampMs: UsageCacheStore.timestampMs(from: ev.timestamp),
+                    model: ev.model,
+                    inputTokens: ev.inputTokens,
+                    outputTokens: ev.outputTokens,
+                    cacheReadTokens: ev.cacheReadTokens
+                )
+            }
+
+            replacements.append(UsageCacheStore.AGYFileReplacement(
+                filePath: path,
+                dbSize: meta.dbSize,
+                dbMtimeUs: dbMtimeUs,
+                walSize: meta.walSize,
+                walMtimeUs: walMtimeUs,
+                events: parsedEvents
+            ))
+        }
+
+        let hasDataChanges = !replacements.isEmpty
+        if hasDataChanges || !missingPaths.isEmpty {
+            store.upsertAntigravityUpdates(
+                sourceId: source.id,
+                replacements: replacements,
+                missingPaths: missingPaths
+            )
+        }
+
+        if !hasDataChanges,
+           var cachedSnap = store.loadCachedSnapshot(
+               sourceId: source.id,
+               daysBack: daysBack,
+               pricingFingerprint: pricing.fingerprint,
+               timezoneId: tzId,
+               dayKey: todayKey
+           ),
+           cachedSnap.warning == warning {
+            cachedSnap.source = source
+            cachedSnap.scannedAt = Date()
+            cachedSnap.scanDurationMs = elapsedMs(since: started)
+            return cachedSnap
+        }
+
+        let sinceMs = UsageCacheStore.timestampMs(from: since)
+        let storedEvents = store.loadAntigravityEvents(sourceId: source.id, sinceMs: sinceMs).map { ev in
+            ResolvedEvent(
+                model: ev.model,
+                inputTokens: ev.inputTokens,
+                outputTokens: ev.outputTokens,
+                cacheReadTokens: ev.cacheReadTokens,
+                timestamp: Date(timeIntervalSince1970: TimeInterval(ev.timestampMs) / 1000.0)
+            )
+        }
+        let daily = aggregate(events: storedEvents, since: since, pricing: pricing)
+
+        let snapshot = SourceUsageSnapshot(
+            source: source,
+            accuracy: .exactLocalLog,
+            dailyByDate: daily,
+            scannedAt: Date(),
+            scanDurationMs: elapsedMs(since: started),
+            warning: warning
+        )
+        store.saveSnapshot(
+            snapshot,
+            daysBack: daysBack,
+            pricingFingerprint: pricing.fingerprint,
+            timezoneId: tzId,
+            dayKey: todayKey
+        )
+        return snapshot
     }
 
     private func resolveConversationsDir(_ rawPath: String) -> URL {

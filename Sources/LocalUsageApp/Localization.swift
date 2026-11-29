@@ -22,6 +22,7 @@ enum StatusNotice: Equatable {
     case pricingSynced(PricingSyncResult)
     case pricingSyncFailed(PricingSyncError?, fallback: String)
     case pricingReset
+    case cacheRebuilt
     case launchAtLoginFailed(String)
 
     static func == (lhs: StatusNotice, rhs: StatusNotice) -> Bool {
@@ -35,6 +36,7 @@ enum StatusNotice: Equatable {
         case (.pricingSynced(let a), .pricingSynced(let b)): return a == b
         case (.pricingSyncFailed(_, let a), .pricingSyncFailed(_, let b)): return a == b
         case (.pricingReset, .pricingReset): return true
+        case (.cacheRebuilt, .cacheRebuilt): return true
         case (.launchAtLoginFailed(let a), .launchAtLoginFailed(let b)): return a == b
         default: return false
         }
@@ -248,6 +250,32 @@ struct L10n {
     var importCSVShortButton: String { t("Import CSV...", "导入 CSV...") }
     var clearCacheButton: String { t("Clear Cache", "清空缓存") }
 
+    var cacheSectionTitle: String { t("Local SQLite Index Cache", "本地 SQLite 增量索引库") }
+
+    func cacheStatusLine(indexedFiles: Int, archivedFiles: Int, sizeText: String) -> String {
+        if language == .zhHans {
+            if archivedFiles > 0 {
+                return "已索引 \(indexedFiles) 个文件（含 \(archivedFiles) 个历史归档） · 占用 \(sizeText)"
+            }
+            return "已索引 \(indexedFiles) 个文件 · 占用 \(sizeText)"
+        }
+        if archivedFiles > 0 {
+            return "Indexed \(indexedFiles) files (\(archivedFiles) archived) · \(sizeText)"
+        }
+        return "Indexed \(indexedFiles) files · \(sizeText)"
+    }
+
+    var cacheDescription: String {
+        t(
+            "Persists parsed usage events for instant startup and incremental sync, while retaining archived history if source tools clean up old logs.",
+            "持久化已解析的用量事件以实现启动秒开与增量同步；源工具清理旧日志后仍保留历史归档，点击右侧可按磁盘现状彻底重建。"
+        )
+    }
+
+    var rebuildCacheButton: String { t("Rebuild Cache", "重建缓存") }
+    var rebuildingCache: String { t("Rebuilding...", "重建中...") }
+    var showDBInFinderHelp: String { t("Reveal SQLite database in Finder", "在 Finder 中显示 SQLite 数据库文件") }
+
     var onlinePricingSectionTitle: String { t("Online Model Pricing Sync (On-Demand)", "在线模型定价同步（按需手动更新）") }
     var pricingModeCached: String { t("Local online cache", "本地在线缓存") }
     var pricingModeBundled: String { t("Bundled snapshot", "内置随包快照") }
@@ -340,6 +368,8 @@ struct L10n {
             return language == .zhHans ? "定价更新失败：\(detail)" : "Pricing sync failed: \(detail)"
         case .pricingReset:
             return t("Restored bundled model pricing snapshot", "已恢复使用内置模型定价快照")
+        case .cacheRebuilt:
+            return t("Rebuilt local SQLite cache from current disk logs", "已清空并按当前磁盘日志重建本地 SQLite 缓存")
         case .launchAtLoginFailed(let detail):
             return language == .zhHans
                 ? "开机自启设置仅在打包为 .app 后生效：\(detail)"

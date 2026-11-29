@@ -323,7 +323,7 @@ public struct CursorOfflineExtras: Codable, Hashable, Sendable {
     }
 }
 
-public enum SourceWarning: Hashable, Sendable {
+public enum SourceWarning: Codable, Hashable, Sendable {
     case missingProjectsDirectory
     case missingConversationsDirectory
     case custom(String)
@@ -344,7 +344,7 @@ public enum SourceWarning: Hashable, Sendable {
     }
 }
 
-public struct SourceUsageSnapshot: Identifiable, Hashable, Sendable {
+public struct SourceUsageSnapshot: Identifiable, Codable, Hashable, Sendable {
     public var id: String { source.id }
     public var source: TrackedSource
     public var accuracy: DataAccuracy

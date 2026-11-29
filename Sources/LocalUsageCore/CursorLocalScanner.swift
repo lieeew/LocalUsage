@@ -11,10 +11,25 @@ public final class CursorLocalScanner: @unchecked Sendable {
         let outputTokensEst: Int64
     }
 
+    private struct CachedCSVAux: Codable {
+        let daily: [String: DailyUsageRecord]
+        let rowCount: Int
+        let dateRange: String?
+    }
+
+    private let cacheStore: UsageCacheStore?
     private let cacheLock = NSLock()
     private var transcriptCache: [String: CachedTranscript] = [:]
 
-    public init() {}
+    public init(cacheStore: UsageCacheStore? = nil) {
+        self.cacheStore = cacheStore
+    }
+
+    public func clearMemoryCache() {
+        cacheLock.lock()
+        transcriptCache.removeAll()
+        cacheLock.unlock()
+    }
 
     public func scan(
         source: TrackedSource,
@@ -23,6 +38,35 @@ public final class CursorLocalScanner: @unchecked Sendable {
         stateDBPathOverride: String? = nil,
         csvCacheURL: URL = AccountConfigManager.cursorCSVCacheURL(),
         now: Date = Date()
+    ) -> SourceUsageSnapshot {
+        if let cacheStore, cacheStore.isAvailable {
+            return scanWithCacheStore(
+                cacheStore,
+                source: source,
+                daysBack: daysBack,
+                pricing: pricing,
+                stateDBPathOverride: stateDBPathOverride,
+                csvCacheURL: csvCacheURL,
+                now: now
+            )
+        }
+        return scanInMemory(
+            source: source,
+            daysBack: daysBack,
+            pricing: pricing,
+            stateDBPathOverride: stateDBPathOverride,
+            csvCacheURL: csvCacheURL,
+            now: now
+        )
+    }
+
+    private func scanInMemory(
+        source: TrackedSource,
+        daysBack: Int,
+        pricing: PricingCatalog,
+        stateDBPathOverride: String?,
+        csvCacheURL: URL,
+        now: Date
     ) -> SourceUsageSnapshot {
         let started = Date()
         let cursorHome = URL(fileURLWithPath: DateUtils.expandTilde(source.path))
@@ -44,13 +88,7 @@ public final class CursorLocalScanner: @unchecked Sendable {
         )
 
         // 3. Read Cursor state.vscdb ItemTable ONLY (indexed range scan for aiCodeTracking.dailyStats.*).
-        let stateDBURL: URL
-        if let override = stateDBPathOverride {
-            stateDBURL = URL(fileURLWithPath: DateUtils.expandTilde(override))
-        } else {
-            stateDBURL = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support/Cursor/User/globalStorage/state.vscdb")
-        }
+        let stateDBURL = resolveStateDBURL(override: stateDBPathOverride)
         let dailyLines = readDailyAcceptedLines(from: stateDBURL, sinceDayKey: sinceDayKey)
 
         // 4. Load optional locally imported Cursor CSV rows (zero network).
@@ -94,6 +132,316 @@ public final class CursorLocalScanner: @unchecked Sendable {
             scanDurationMs: elapsedMs(since: started),
             warning: nil
         )
+    }
+
+    private func scanWithCacheStore(
+        _ store: UsageCacheStore,
+        source: TrackedSource,
+        daysBack: Int,
+        pricing: PricingCatalog,
+        stateDBPathOverride: String?,
+        csvCacheURL: URL,
+        now: Date
+    ) -> SourceUsageSnapshot {
+        let started = Date()
+        let cursorHome = URL(fileURLWithPath: DateUtils.expandTilde(source.path))
+        let since = DateUtils.startOfLocalDay(daysAgo: max(1, daysBack), from: now)
+        let sinceDayKey = DateUtils.localDayKey(from: since)
+        let todayKey = DateUtils.localDayKey(from: now)
+        let tzId = TimeZone.current.identifier
+
+        var anyDataChanged = false
+
+        // 1. ai-code-tracking.db (cached in source_aux_cache by DB + WAL stamp + sinceDayKey)
+        let trackingDB = cursorHome.appendingPathComponent("ai-tracking/ai-code-tracking.db")
+        let trackingStamp = dbStampHash(at: trackingDB, extra: sinceDayKey)
+        let tracking: TrackingResult
+        if let cachedTracking = store.loadAuxPayload(
+            sourceId: source.id,
+            kind: "cursor_tracking",
+            expectedStamp: trackingStamp,
+            as: TrackingResult.self
+        ) {
+            tracking = cachedTracking
+        } else {
+            tracking = readAITrackingDB(at: trackingDB, since: since)
+            store.saveAuxPayload(sourceId: source.id, kind: "cursor_tracking", stamp: trackingStamp, value: tracking)
+            anyDataChanged = true
+        }
+
+        // 2. state.vscdb ItemTable dailyStats (cached in source_aux_cache by DB + WAL stamp + sinceDayKey)
+        let stateDBURL = resolveStateDBURL(override: stateDBPathOverride)
+        let stateStamp = dbStampHash(at: stateDBURL, extra: sinceDayKey)
+        let dailyLines: [CursorDailyLines]
+        if let cachedLines = store.loadAuxPayload(
+            sourceId: source.id,
+            kind: "cursor_daily_lines",
+            expectedStamp: stateStamp,
+            as: [CursorDailyLines].self
+        ) {
+            dailyLines = cachedLines
+        } else {
+            dailyLines = readDailyAcceptedLines(from: stateDBURL, sinceDayKey: sinceDayKey)
+            store.saveAuxPayload(sourceId: source.id, kind: "cursor_daily_lines", stamp: stateStamp, value: dailyLines)
+            anyDataChanged = true
+        }
+
+        // 3. Imported CSV cache file (cached in source_aux_cache by file stamp + sinceDayKey)
+        let csvStamp = fileStampHash(at: csvCacheURL, extra: sinceDayKey)
+        let csvAux: CachedCSVAux
+        if let cachedCSV = store.loadAuxPayload(
+            sourceId: source.id,
+            kind: "cursor_csv",
+            expectedStamp: csvStamp,
+            as: CachedCSVAux.self
+        ) {
+            csvAux = cachedCSV
+        } else {
+            let csvRows = CursorCSVImporter.loadCachedRows(from: csvCacheURL)
+            let csvDaily = CursorCSVImporter.aggregateDaily(rows: csvRows, sinceDateKey: sinceDayKey)
+            let csvRange: String?
+            if let first = csvRows.first?.date, let last = csvRows.last?.date {
+                csvRange = first == last ? first : "\(first) ~ \(last)"
+            } else {
+                csvRange = nil
+            }
+            csvAux = CachedCSVAux(daily: csvDaily, rowCount: csvRows.count, dateRange: csvRange)
+            store.saveAuxPayload(sourceId: source.id, kind: "cursor_csv", stamp: csvStamp, value: csvAux)
+            anyDataChanged = true
+        }
+
+        // 4. agent-transcripts JSONL incremental index
+        let projectsDir = cursorHome.appendingPathComponent("projects")
+        let discoveredFiles = discoverTranscriptFiles(in: projectsDir, since: since)
+        let existingStamps = store.loadIndexedFiles(sourceId: source.id, provider: "cursor_transcript")
+        let seenDiskPaths = Set(discoveredFiles.map { $0.url.path })
+
+        var missingPaths: [String] = []
+        for (path, stamp) in existingStamps where !stamp.isMissing && !seenDiskPaths.contains(path) {
+            missingPaths.append(path)
+        }
+
+        var replacements: [UsageCacheStore.CursorTranscriptReplacement] = []
+        for file in discoveredFiles {
+            let path = file.url.path
+            let mtimeUs = UsageCacheStore.timestampUs(from: file.mtime)
+            if let cached = existingStamps[path],
+               !cached.isMissing,
+               cached.fileSize == file.size,
+               cached.mtimeUs == mtimeUs {
+                continue
+            }
+            let (inTok, outTok) = estimateTranscriptTokens(at: file.url)
+            let conversationId = file.url.deletingPathExtension().lastPathComponent
+            replacements.append(UsageCacheStore.CursorTranscriptReplacement(
+                filePath: path,
+                fileSize: file.size,
+                mtimeUs: mtimeUs,
+                conversationId: conversationId,
+                inputTokensEst: inTok,
+                outputTokensEst: outTok
+            ))
+        }
+
+        if !replacements.isEmpty {
+            anyDataChanged = true
+        }
+        if !replacements.isEmpty || !missingPaths.isEmpty {
+            store.upsertCursorTranscripts(
+                sourceId: source.id,
+                replacements: replacements,
+                missingPaths: missingPaths
+            )
+        }
+
+        // Fast path: nothing changed across all 4 Cursor sources and snapshot matches pricing/day/timezone.
+        if !anyDataChanged,
+           var cachedSnap = store.loadCachedSnapshot(
+               sourceId: source.id,
+               daysBack: daysBack,
+               pricingFingerprint: pricing.fingerprint,
+               timezoneId: tzId,
+               dayKey: todayKey
+           ) {
+            cachedSnap.source = source
+            cachedSnap.scannedAt = Date()
+            cachedSnap.scanDurationMs = elapsedMs(since: started)
+            return cachedSnap
+        }
+
+        let sinceUs = UsageCacheStore.timestampUs(from: since)
+        let cachedTranscripts = store.loadCursorTranscripts(sourceId: source.id, sinceUs: sinceUs)
+        let (offlineDaily, sessionCount) = aggregateCachedTranscripts(
+            cachedTranscripts,
+            conversationModels: tracking.conversationModelMap,
+            modelRequestsByDay: tracking.modelRequestsByDay,
+            pricing: pricing
+        )
+
+        let accuracy: DataAccuracy
+        var mergedDaily = offlineDaily
+        if !csvAux.daily.isEmpty {
+            for (day, csvRecord) in csvAux.daily {
+                mergedDaily[day] = csvRecord
+            }
+            accuracy = offlineDaily.isEmpty ? .importedCSV : .hybridOfflineAndCSV
+        } else {
+            accuracy = .estimatedOffline
+        }
+
+        let extras = CursorOfflineExtras(
+            dailyLines: dailyLines,
+            commitSummary: tracking.commitSummary,
+            transcriptSessionCount: sessionCount,
+            trackedHashRequestCount: tracking.totalDistinctRequests,
+            importedCSVRowCount: csvAux.rowCount,
+            importedCSVDateRange: csvAux.dateRange
+        )
+
+        let snapshot = SourceUsageSnapshot(
+            source: source,
+            accuracy: accuracy,
+            dailyByDate: mergedDaily,
+            cursorExtras: extras,
+            scannedAt: Date(),
+            scanDurationMs: elapsedMs(since: started),
+            warning: nil
+        )
+        store.saveSnapshot(
+            snapshot,
+            daysBack: daysBack,
+            pricingFingerprint: pricing.fingerprint,
+            timezoneId: tzId,
+            dayKey: todayKey
+        )
+        return snapshot
+    }
+
+    private func resolveStateDBURL(override: String?) -> URL {
+        if let override {
+            return URL(fileURLWithPath: DateUtils.expandTilde(override))
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Cursor/User/globalStorage/state.vscdb")
+    }
+
+    private func dbStampHash(at url: URL, extra: String) -> String {
+        let fm = FileManager.default
+        let dbAttrs = try? fm.attributesOfItem(atPath: url.path)
+        let exists = dbAttrs != nil
+        let dbSize = (dbAttrs?[.size] as? NSNumber)?.uint64Value ?? 0
+        let dbMtimeUs = (dbAttrs?[.modificationDate] as? Date).map(UsageCacheStore.timestampUs) ?? 0
+
+        let walAttrs = try? fm.attributesOfItem(atPath: url.path + "-wal")
+        let walSize = (walAttrs?[.size] as? NSNumber)?.uint64Value ?? 0
+        let walMtimeUs = (walAttrs?[.modificationDate] as? Date).map(UsageCacheStore.timestampUs) ?? 0
+
+        return "\(exists ? 1 : 0)|\(dbSize)|\(dbMtimeUs)|\(walSize)|\(walMtimeUs)|\(extra)"
+    }
+
+    private func fileStampHash(at url: URL, extra: String) -> String {
+        let fm = FileManager.default
+        let attrs = try? fm.attributesOfItem(atPath: url.path)
+        let exists = attrs != nil
+        let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
+        let mtimeUs = (attrs?[.modificationDate] as? Date).map(UsageCacheStore.timestampUs) ?? 0
+        return "\(exists ? 1 : 0)|\(size)|\(mtimeUs)|\(extra)"
+    }
+
+    private func discoverTranscriptFiles(in projectsDir: URL, since: Date) -> [(url: URL, size: UInt64, mtime: Date)] {
+        let fm = FileManager.default
+        guard let projectEntries = try? fm.contentsOfDirectory(
+            at: projectsDir,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        var jsonlFiles: [(url: URL, size: UInt64, mtime: Date)] = []
+        for proj in projectEntries {
+            let txDir = proj.appendingPathComponent("agent-transcripts")
+            guard let enumerator = fm.enumerator(
+                at: txDir,
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+            for case let fileURL as URL in enumerator {
+                guard fileURL.pathExtension == "jsonl" else { continue }
+                guard let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
+                      vals.isRegularFile == true else { continue }
+                let mtime = vals.contentModificationDate ?? .distantPast
+                guard mtime >= since else { continue }
+                jsonlFiles.append((fileURL, UInt64(vals.fileSize ?? 0), mtime))
+            }
+        }
+        return jsonlFiles
+    }
+
+    private func aggregateCachedTranscripts(
+        _ transcripts: [UsageCacheStore.CachedCursorTranscript],
+        conversationModels: [String: String],
+        modelRequestsByDay: [String: [String: Int]],
+        pricing: PricingCatalog
+    ) -> ([String: DailyUsageRecord], Int) {
+        var byDate: [String: DailyUsageRecord] = [:]
+        var sessionCount = 0
+
+        for item in transcripts {
+            let tokens = TokenUsage(input: item.inputTokensEst, output: item.outputTokensEst)
+            guard tokens.total > 0 else { continue }
+            sessionCount += 1
+
+            let mtime = Date(timeIntervalSince1970: TimeInterval(item.mtimeUs) / 1_000_000.0)
+            let dayKey = DateUtils.localDayKey(from: mtime)
+            let modelName = conversationModels[item.conversationId] ?? "cursor-estimated"
+            let estCost = modelName == "cursor-estimated"
+                ? nil
+                : pricing.estimatedCostDollars(model: modelName, tokens: tokens)
+
+            var record = byDate[dayKey] ?? DailyUsageRecord(date: dayKey)
+            record.tokens.add(tokens)
+            record.requestCount += 1
+            if let estCost {
+                record.costUSD += estCost
+                record.hasCost = true
+            } else {
+                record.hasUnpricedModels = true
+            }
+
+            var modelRec = record.models[modelName] ?? ModelUsageRecord(model: modelName)
+            modelRec.tokens.add(tokens)
+            modelRec.requestCount += 1
+            if let estCost {
+                modelRec.costUSD += estCost
+                modelRec.hasCost = true
+                modelRec.isPriced = true
+            }
+            record.models[modelName] = modelRec
+            byDate[dayKey] = record
+        }
+
+        for (dayKey, modelCounts) in modelRequestsByDay {
+            var record = byDate[dayKey] ?? DailyUsageRecord(date: dayKey)
+            for (modelName, reqCount) in modelCounts {
+                if var existing = record.models[modelName] {
+                    existing.requestCount = max(existing.requestCount, reqCount)
+                    record.models[modelName] = existing
+                } else {
+                    record.models[modelName] = ModelUsageRecord(
+                        model: modelName,
+                        tokens: .zero,
+                        costUSD: 0,
+                        hasCost: false,
+                        isPriced: false,
+                        requestCount: reqCount
+                    )
+                }
+            }
+            byDate[dayKey] = record
+        }
+
+        return (byDate, sessionCount)
     }
 
     // MARK: - Transcripts JSONL
@@ -250,7 +598,7 @@ public final class CursorLocalScanner: @unchecked Sendable {
 
     // MARK: - ai-code-tracking.db
 
-    private struct TrackingResult {
+    private struct TrackingResult: Codable {
         var conversationModelMap: [String: String] = [:]
         var modelRequestsByDay: [String: [String: Int]] = [:]
         var totalDistinctRequests: Int = 0

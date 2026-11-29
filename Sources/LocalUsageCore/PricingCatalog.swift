@@ -144,6 +144,7 @@ public final class PricingCatalog: @unchecked Sendable {
     private let customOverrides: [String: ModelRates]
     private let usesLocalCache: Bool
     public let metadata: PricingCatalogMetadata
+    public let fingerprint: String
 
     public static let bundled: PricingCatalog = PricingCatalog(customRates: [], useLocalCache: false)
 
@@ -171,20 +172,24 @@ public final class PricingCatalog: @unchecked Sendable {
         }
         self.customOverrides = overrides
 
+        var supplementRawBytes: Data?
         let parsedSupplement: SupplementFile? = {
             if let overrideData = supplementDataOverride,
                let decoded = try? JSONDecoder().decode(SupplementFile.self, from: overrideData),
                !decoded.pricing.isEmpty {
+                supplementRawBytes = overrideData
                 return decoded
             }
             if useLocalCache,
                let cachedData = try? Data(contentsOf: AccountConfigManager.cachedPricingSupplementURL()),
                let decoded = try? JSONDecoder().decode(SupplementFile.self, from: cachedData),
                !decoded.pricing.isEmpty {
+                supplementRawBytes = cachedData
                 return decoded
             }
             if let bundledData = Self.loadResourceData(name: "pricing_supplement", ext: "json"),
                let decoded = try? JSONDecoder().decode(SupplementFile.self, from: bundledData) {
+                supplementRawBytes = bundledData
                 return decoded
             }
             return nil
@@ -213,11 +218,13 @@ public final class PricingCatalog: @unchecked Sendable {
         }
 
         var loadedFromCache = false
+        var primaryRawBytes: Data?
         let parsedPrimary: CompactCatalogFile? = {
             if let overrideData = snapshotDataOverride,
                let decoded = try? JSONDecoder().decode(CompactCatalogFile.self, from: overrideData),
                !decoded.models.isEmpty {
                 loadedFromCache = true
+                primaryRawBytes = overrideData
                 return decoded
             }
             if useLocalCache,
@@ -225,10 +232,12 @@ public final class PricingCatalog: @unchecked Sendable {
                let decoded = try? JSONDecoder().decode(CompactCatalogFile.self, from: cachedData),
                !decoded.models.isEmpty {
                 loadedFromCache = true
+                primaryRawBytes = cachedData
                 return decoded
             }
             if let bundledData = Self.loadResourceData(name: "pricing_litellm_snapshot", ext: "json"),
                let decoded = try? JSONDecoder().decode(CompactCatalogFile.self, from: bundledData) {
+                primaryRawBytes = bundledData
                 return decoded
             }
             return nil
@@ -265,6 +274,50 @@ public final class PricingCatalog: @unchecked Sendable {
                 isUsingCachedCatalog: false
             )
         }
+
+        self.fingerprint = Self.computeFingerprint(
+            primaryData: primaryRawBytes,
+            supplementData: supplementRawBytes,
+            customOverrides: overrides,
+            metadata: self.metadata
+        )
+    }
+
+    private static func computeFingerprint(
+        primaryData: Data?,
+        supplementData: Data?,
+        customOverrides: [String: ModelRates],
+        metadata: PricingCatalogMetadata
+    ) -> String {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        let prime: UInt64 = 1_099_511_628_211
+
+        func mix(_ data: Data) {
+            data.withUnsafeBytes { buf in
+                for b in buf {
+                    hash ^= UInt64(b)
+                    hash &*= prime
+                }
+            }
+            hash ^= 0xFF
+            hash &*= prime
+        }
+
+        func mixString(_ s: String) {
+            mix(Data(s.utf8))
+        }
+
+        if let primaryData { mix(primaryData) }
+        if let supplementData { mix(supplementData) }
+        mixString(metadata.updatedAt ?? "")
+        mixString(metadata.isUsingCachedCatalog ? "1" : "0")
+        mixString("\(metadata.modelCount)")
+        for key in customOverrides.keys.sorted() {
+            if let r = customOverrides[key] {
+                mixString("\(key)|\(r.inputPerMillion.bitPattern)|\(r.outputPerMillion.bitPattern)|\(r.cacheWritePerMillion.bitPattern)|\(r.cacheReadPerMillion.bitPattern)")
+            }
+        }
+        return String(format: "%016llx", hash)
     }
 
     public func withCustomRates(_ customRates: [CustomModelRate]) -> PricingCatalog {

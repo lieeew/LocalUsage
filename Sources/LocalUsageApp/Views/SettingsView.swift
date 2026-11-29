@@ -41,6 +41,7 @@ struct SettingsView: View {
 
                 generalSection
                 sourcesSection
+                cacheSection
                 cursorCSVSection
                 onlinePricingSection
                 customPricingSection
@@ -190,6 +191,60 @@ struct SettingsView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(.white)
                 }
+            }
+        }
+    }
+
+    private var cacheSection: some View {
+        let t = store.l10n
+        let stats = store.cacheStats
+        let sizeText = ByteCountFormatter.string(fromByteCount: stats.databaseBytes, countStyle: .file)
+        let dbURL = AccountConfigManager.usageCacheDBURL()
+
+        return settingsCard(title: t.cacheSectionTitle) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(t.cacheStatusLine(
+                        indexedFiles: stats.indexedFileCount,
+                        archivedFiles: stats.archivedFileCount,
+                        sizeText: sizeText
+                    ))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.white)
+                    Text(t.cacheDescription)
+                        .font(.system(size: 11))
+                        .foregroundStyle(BrandPalette.labelMuted)
+                }
+
+                Spacer(minLength: 10)
+
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([dbURL])
+                } label: {
+                    Image(systemName: "folder")
+                        .font(.system(size: 12))
+                        .foregroundStyle(BrandPalette.labelMuted)
+                }
+                .buttonStyle(.plain)
+                .help(t.showDBInFinderHelp)
+
+                Button {
+                    Task { await store.rebuildCache() }
+                } label: {
+                    HStack(spacing: 5) {
+                        if store.isRebuildingCache {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.75)
+                        } else {
+                            Image(systemName: "arrow.counterclockwise")
+                        }
+                        Text(store.isRebuildingCache ? t.rebuildingCache : t.rebuildCacheButton)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(store.isScanning || store.isRebuildingCache)
             }
         }
     }
