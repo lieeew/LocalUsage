@@ -345,6 +345,8 @@ struct DashboardWindowView: View {
 
     private func modelBreakdownCard(models: [ModelUsageRecord]) -> some View {
         let t = store.l10n
+        // Events without a decodable model name still count toward totals, but get no row of their own.
+        let models = models.filter { $0.model != AntigravityGenerationEvent.unknownModel }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(t.modelBreakdownTitle)
