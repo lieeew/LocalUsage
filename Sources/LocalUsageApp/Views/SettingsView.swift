@@ -17,26 +17,12 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(t.settingsTitle)
                             .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(BrandPalette.textPrimary)
                         Text(t.settingsSubtitle)
                             .font(.system(size: 11.5))
                             .foregroundStyle(BrandPalette.labelMuted)
                     }
                     Spacer()
-                }
-
-                if let msg = store.statusMessage {
-                    HStack {
-                        Image(systemName: "info.circle.fill").foregroundStyle(BrandPalette.overviewTeal)
-                        Text(msg).font(.system(size: 12)).foregroundStyle(.white)
-                        Spacer()
-                        Button(t.dismissButton) { store.statusNotice = nil }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11))
-                            .foregroundStyle(BrandPalette.labelMuted)
-                    }
-                    .padding(10)
-                    .background(BrandPalette.overviewTeal.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
                 }
 
                 generalSection
@@ -98,7 +84,7 @@ struct SettingsView: View {
                             TextField(t.displayNamePlaceholder, text: $source.displayName)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(BrandPalette.textPrimary)
                                 .onSubmit { store.saveConfigAndRefresh() }
 
                             Text(abbreviatePath(source.path))
@@ -133,7 +119,7 @@ struct SettingsView: View {
                         }
                     }
                     .padding(10)
-                    .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+                    .background(BrandPalette.ink(0.04), in: RoundedRectangle(cornerRadius: 10))
                 }
             }
         }
@@ -146,7 +132,7 @@ struct SettingsView: View {
                 HStack {
                     Text(t.languageLabel)
                         .font(.system(size: 13))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(BrandPalette.textPrimary)
                     Spacer()
                     Picker(t.languageLabel, selection: $store.config.language) {
                         ForEach(AppLanguage.allCases) { lang in
@@ -161,12 +147,32 @@ struct SettingsView: View {
                     }
                 }
 
-                Divider().overlay(Color.white.opacity(0.06))
+                Divider().overlay(BrandPalette.ink(0.06))
+
+                HStack {
+                    Text(t.appearanceLabel)
+                        .font(.system(size: 13))
+                        .foregroundStyle(BrandPalette.textPrimary)
+                    Spacer()
+                    Picker(t.appearanceLabel, selection: $store.config.appearance) {
+                        ForEach(AppAppearance.allCases) { appearance in
+                            Text(t.appearanceName(appearance)).tag(appearance)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 210)
+                    .onChange(of: store.config.appearance) { _, _ in
+                        store.saveConfigOnly()
+                    }
+                }
+
+                Divider().overlay(BrandPalette.ink(0.06))
 
                 HStack {
                     Text(t.refreshIntervalLabel)
                         .font(.system(size: 13))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(BrandPalette.textPrimary)
                     Spacer()
                     Picker(t.refreshIntervalLabel, selection: $store.config.refreshIntervalSeconds) {
                         Text(t.every30Seconds).tag(30)
@@ -181,7 +187,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Divider().overlay(Color.white.opacity(0.06))
+                Divider().overlay(BrandPalette.ink(0.06))
 
                 Toggle(isOn: Binding(
                     get: { store.launchAtLogin },
@@ -189,7 +195,16 @@ struct SettingsView: View {
                 )) {
                     Text(t.launchAtLoginLabel)
                         .font(.system(size: 13))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(BrandPalette.textPrimary)
+                }
+
+                Toggle(isOn: $store.config.showMenuBarExtra) {
+                    Text(t.showMenuBarLabel)
+                        .font(.system(size: 13))
+                        .foregroundStyle(BrandPalette.textPrimary)
+                }
+                .onChange(of: store.config.showMenuBarExtra) { _, _ in
+                    store.saveConfigOnly()
                 }
             }
         }
@@ -210,7 +225,7 @@ struct SettingsView: View {
                         sizeText: sizeText
                     ))
                     .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                     Text(t.cacheDescription)
                         .font(.system(size: 11))
                         .foregroundStyle(BrandPalette.labelMuted)
@@ -290,7 +305,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(t.pricingStatusLine(mode: modeText, modelCount: meta.modelCount, sources: sourceText))
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(BrandPalette.textPrimary)
                     Text(t.pricingSnapshotLine(updated: updatedText))
                         .font(.system(size: 11))
                         .foregroundStyle(BrandPalette.labelMuted)
@@ -387,7 +402,7 @@ struct SettingsView: View {
                     HStack {
                         Text(rate.model)
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(BrandPalette.textPrimary)
                         Spacer()
                         Text(String(format: "In $%.2f · Out $%.2f · CacheR $%.2f /M", rate.inputPerMillion, rate.outputPerMillion, rate.cacheReadPerMillion))
                             .font(.system(size: 11.5).monospacedDigit())
@@ -401,7 +416,7 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                     }
                     .padding(8)
-                    .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                    .background(BrandPalette.ink(0.04), in: RoundedRectangle(cornerRadius: 8))
                 }
             }
         }
@@ -411,19 +426,12 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(BrandPalette.textPrimary)
             content()
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(red: 0.12, green: 0.115, blue: 0.11).opacity(0.95))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
-        )
+        .cardStyle(cornerRadius: 14)
     }
 
     private func abbreviatePath(_ path: String) -> String {

@@ -12,9 +12,12 @@ struct DashboardWindowView: View {
         } detail: {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(red: 0.085, green: 0.082, blue: 0.078))
+                .background(BrandPalette.windowBackground)
+                .overlay(alignment: .top) { statusToast }
+                .animation(.easeInOut(duration: 0.2), value: store.statusNotice)
         }
-        .preferredColorScheme(.dark)
+        .onAppear { store.applyAppearance() }
+        .onChange(of: store.config.appearance) { _, _ in store.applyAppearance() }
         .environment(\.appLanguage, store.language)
         .environment(\.locale, store.language.locale)
         .frame(minWidth: 880, minHeight: 620)
@@ -27,7 +30,7 @@ struct DashboardWindowView: View {
         return List(selection: $store.selectedNav) {
             Section(t.sidebarOverview) {
                 NavigationLink(value: DashboardNavItem.overview) {
-                    let s = store.overviewSummary(days: 31)
+                    let s = store.sidebarOverview
                     HStack {
                         Label(t.sidebarAllSources, systemImage: "square.grid.2x2")
                         Spacer()
@@ -53,11 +56,12 @@ struct DashboardWindowView: View {
 
     @ViewBuilder
     private func sidebarProviderSection(_ provider: ProviderKind, header: String) -> some View {
+        let t = store.l10n
         let items = store.snapshots(for: provider)
         if !items.isEmpty {
             Section(header) {
                 ForEach(items) { snap in
-                    let s = store.summary(for: snap, days: 31)
+                    let s = store.sidebarSummary(for: snap)
                     NavigationLink(value: DashboardNavItem.source(snap.source.id)) {
                         HStack(spacing: 6) {
                             Image(systemName: BrandPalette.symbol(for: provider))
@@ -67,7 +71,7 @@ struct DashboardWindowView: View {
                                 Text(snap.source.displayName)
                                     .font(.system(size: 12.5, weight: .medium))
                                     .lineLimit(1)
-                                Text("31d \(UsageFormat.compactTokens(s.windowTokens))")
+                                Text("\(t.rangeDays(UsageStore.sidebarWindowDays)) \(UsageFormat.compactTokens(s.windowTokens))")
                                     .font(.system(size: 10).monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
@@ -94,7 +98,11 @@ struct DashboardWindowView: View {
     private var detailContent: some View {
         switch store.selectedNav {
         case .overview:
-            overviewDetailView
+            if store.config.sources.contains(where: \.isEnabled) {
+                overviewDetailView
+            } else {
+                emptyStateView
+            }
         case .source(let sid):
             if let snap = store.snapshot(for: sid) {
                 sourceDetailView(snap)
@@ -108,7 +116,7 @@ struct DashboardWindowView: View {
 
     private var overviewDetailView: some View {
         let t = store.l10n
-        let summary = store.overviewSummary(days: store.selectedDays)
+        let summary = store.overview
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 topActionBar(
@@ -130,7 +138,7 @@ struct DashboardWindowView: View {
                 // Main interactive Consumption Curve (daily / cumulative / bars+curve / multi-account comparison)
                 ConsumptionCurveView(
                     summary: summary,
-                    multiSeries: store.multiAccountSeries(days: store.selectedDays),
+                    multiSeries: store.multiSeries,
                     accentColor: BrandPalette.overviewTeal,
                     allowAccountComparison: true,
                     metric: $store.chartMetric,
@@ -145,7 +153,7 @@ struct DashboardWindowView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(t.accountsAndDirectoriesHeading)
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(BrandPalette.textPrimary)
 
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14)], spacing: 14) {
                             ForEach(Array(store.enabledSnapshots.enumerated()), id: \.element.id) { idx, snap in
@@ -154,7 +162,7 @@ struct DashboardWindowView: View {
                                     subtitle: abbreviatePath(snap.source.path),
                                     provider: snap.source.provider,
                                     accuracyBadge: snap.accuracy.badgeLabel(language: store.language),
-                                    summary: store.summary(for: snap, days: store.selectedDays),
+                                    summary: store.summary(for: snap),
                                     accentColor: BrandPalette.seriesColor(index: idx),
                                     compact: true,
                                     onSelect: {
@@ -166,15 +174,64 @@ struct DashboardWindowView: View {
                     }
                 }
 
-                modelBreakdownCard(models: summary.modelBreakdown)
+                ModelBreakdownCard(models: summary.modelBreakdown) {
+                    store.selectedNav = .settings
+                }
             }
             .padding(22)
         }
     }
 
+    private var emptyStateView: some View {
+        let t = store.l10n
+        return ContentUnavailableView {
+            Label(t.emptyStateTitle, systemImage: "tray")
+        } description: {
+            Text(t.emptyStateMessage)
+        } actions: {
+            HStack {
+                Button(t.rediscoverButton) { store.rediscoverSources() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(BrandPalette.overviewTeal)
+                Button(t.addClaudeDir) { store.addCustomSource(provider: .claude) }
+                Button(t.addAGYDir) { store.addCustomSource(provider: .antigravity) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusToast: some View {
+        if let notice = store.statusNotice {
+            HStack(spacing: 8) {
+                Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(notice.isError ? Color.orange : Color.green)
+                Text(store.l10n.statusText(notice))
+                    .font(.system(size: 12))
+                    .foregroundStyle(BrandPalette.textPrimary)
+                    .lineLimit(2)
+                Button {
+                    store.statusNotice = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(BrandPalette.labelMuted)
+                }
+                .buttonStyle(.plain)
+                .help(store.l10n.dismissButton)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(BrandPalette.tooltipFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(BrandPalette.cardBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 4)
+            .padding(.top, 12)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
     private func sourceDetailView(_ snap: SourceUsageSnapshot) -> some View {
         let t = store.l10n
-        let summary = store.summary(for: snap, days: store.selectedDays)
+        let summary = store.summary(for: snap)
         let accent = BrandPalette.color(for: snap.source.provider)
         let badge = snap.accuracy.badgeLabel(language: store.language)
 
@@ -224,7 +281,9 @@ struct DashboardWindowView: View {
                     cursorOfflinePanel(extras: extras)
                 }
 
-                modelBreakdownCard(models: summary.modelBreakdown)
+                ModelBreakdownCard(models: summary.modelBreakdown) {
+                    store.selectedNav = .settings
+                }
             }
             .padding(22)
         }
@@ -238,10 +297,20 @@ struct DashboardWindowView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                 Text(subtitle)
                     .font(.system(size: 11.5))
                     .foregroundStyle(BrandPalette.labelMuted)
+                if let updated = store.lastUpdated {
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        Text(t.lastUpdatedLine(
+                            relative: UsageFormat.relativeTime(updated, language: store.language),
+                            durationMs: store.lastTotalDurationMs
+                        ))
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(BrandPalette.labelMuted.opacity(0.8))
+                    }
+                }
             }
 
             Spacer()
@@ -277,6 +346,8 @@ struct DashboardWindowView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.regular)
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(store.isScanning)
         }
     }
 
@@ -285,17 +356,17 @@ struct DashboardWindowView: View {
         let tb = summary.windowTokenBreakdown
         let total = max(1, tb.total)
         let segments: [(String, Int64, Color)] = [
-            ("Input", tb.input, Color(red: 0.30, green: 0.72, blue: 0.90)),
-            ("Output", tb.output, Color(red: 0.92, green: 0.54, blue: 0.36)),
-            ("Cache Read", tb.cacheRead, Color(red: 0.44, green: 0.82, blue: 0.60)),
-            ("Cache Write", tb.cacheWrite, Color(red: 0.72, green: 0.56, blue: 0.94))
+            (t.tokenInput, tb.input, BrandPalette.tokenInput),
+            (t.tokenOutput, tb.output, BrandPalette.tokenOutput),
+            (t.tokenCacheRead, tb.cacheRead, BrandPalette.tokenCacheRead),
+            (t.tokenCacheWrite, tb.cacheWrite, BrandPalette.tokenCacheWrite)
         ]
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(t.tokenCompositionTitle(days: summary.windowDays))
                     .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                 Spacer()
                 Text(t.totalRequestsSessions(UsageFormat.exactInt(Int64(summary.windowRequestCount))))
                     .font(.system(size: 11).monospacedDigit())
@@ -315,7 +386,7 @@ struct DashboardWindowView: View {
                 }
             }
             .frame(height: 10)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+            .background(BrandPalette.ink(0.06), in: RoundedRectangle(cornerRadius: 4))
 
             HStack(spacing: 18) {
                 ForEach(segments, id: \.0) { seg in
@@ -326,119 +397,14 @@ struct DashboardWindowView: View {
                             .foregroundStyle(BrandPalette.labelMuted)
                         Text(UsageFormat.compactTokens(seg.1))
                             .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(BrandPalette.textPrimary)
                     }
                 }
                 Spacer()
             }
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(red: 0.12, green: 0.115, blue: 0.11).opacity(0.95))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
-        )
-    }
-
-    private func modelBreakdownCard(models: [ModelUsageRecord]) -> some View {
-        let t = store.l10n
-        // Events without a decodable model name still count toward totals, but get no row of their own.
-        let models = models.filter { $0.model != AntigravityGenerationEvent.unknownModel }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(t.modelBreakdownTitle)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                Spacer()
-                if models.contains(where: { !$0.isPriced && $0.model != "cursor-estimated" }) {
-                    Button(t.configureUnpricedRates) {
-                        store.selectedNav = .settings
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color.orange)
-                }
-            }
-
-            if models.isEmpty {
-                Text(t.noModelsInRange)
-                    .font(.system(size: 12))
-                    .foregroundStyle(BrandPalette.labelMuted)
-                    .padding(.vertical, 8)
-            } else {
-                VStack(spacing: 0) {
-                    // Header row
-                    HStack {
-                        Text(t.tableHeaderModel).frame(maxWidth: .infinity, alignment: .leading)
-                        Text(t.tableHeaderReqs).frame(width: 56, alignment: .trailing)
-                        Text("Input").frame(width: 72, alignment: .trailing)
-                        Text("Output").frame(width: 72, alignment: .trailing)
-                        Text("Cache R").frame(width: 76, alignment: .trailing)
-                        Text("Total").frame(width: 78, alignment: .trailing)
-                        Text("Est. Cost").frame(width: 86, alignment: .trailing)
-                    }
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(BrandPalette.labelMuted)
-                    .padding(.bottom, 8)
-
-                    Divider().overlay(Color.white.opacity(0.08))
-
-                    ForEach(models) { m in
-                        HStack {
-                            HStack(spacing: 6) {
-                                Text(m.model)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                if !m.isPriced {
-                                    Text(t.unpricedBadge)
-                                        .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundStyle(.orange)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Color.orange.opacity(0.14), in: Capsule())
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            Text("\(m.requestCount)")
-                                .frame(width: 56, alignment: .trailing)
-                            Text(UsageFormat.compactTokens(m.tokens.input))
-                                .frame(width: 72, alignment: .trailing)
-                            Text(UsageFormat.compactTokens(m.tokens.output))
-                                .frame(width: 72, alignment: .trailing)
-                            Text(UsageFormat.compactTokens(m.tokens.cacheRead))
-                                .frame(width: 76, alignment: .trailing)
-                            Text(UsageFormat.compactTokens(m.tokens.total))
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.white)
-                                .frame(width: 78, alignment: .trailing)
-                            Text(m.hasCost ? UsageFormat.cost(m.costUSD) : "—")
-                                .fontWeight(.semibold)
-                                .foregroundStyle(m.hasCost ? BrandPalette.overviewTeal : BrandPalette.labelMuted)
-                                .frame(width: 86, alignment: .trailing)
-                        }
-                        .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(Color.white.opacity(0.84))
-                        .padding(.vertical, 7)
-
-                        Divider().overlay(Color.white.opacity(0.05))
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(red: 0.12, green: 0.115, blue: 0.11).opacity(0.95))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
-        )
+        .cardStyle(cornerRadius: 14)
     }
 
     private func cursorOfflinePanel(extras: CursorOfflineExtras) -> some View {
@@ -449,7 +415,7 @@ struct DashboardWindowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.cursorPanelTitle)
                         .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(BrandPalette.textPrimary)
                     Text(t.cursorPanelSubtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(BrandPalette.labelMuted)
@@ -472,7 +438,7 @@ struct DashboardWindowView: View {
                 statMiniBox(
                     title: t.cursorStatCommitAIShare,
                     value: extras.commitSummary.scoredCommitCount > 0
-                        ? String(format: "%.1f%% (%d commits)", extras.commitSummary.aiSharePercent, extras.commitSummary.scoredCommitCount)
+                        ? t.commitAIShareValue(percent: extras.commitSummary.aiSharePercent, commits: extras.commitSummary.scoredCommitCount)
                         : "—"
                 )
             }
@@ -482,7 +448,7 @@ struct DashboardWindowView: View {
                     Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
                     Text(t.cursorImportedCSVBanner(rows: extras.importedCSVRowCount, range: extras.importedCSVDateRange ?? ""))
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(BrandPalette.ink(0.85))
                     Spacer()
                     Button(t.clearCSVButton, role: .destructive) {
                         store.clearCursorCSVCache()
@@ -514,14 +480,7 @@ struct DashboardWindowView: View {
             }
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(red: 0.12, green: 0.115, blue: 0.11).opacity(0.95))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
-        )
+        .cardStyle(cornerRadius: 14)
     }
 
     private func statMiniBox(title: String, value: String) -> some View {
@@ -531,12 +490,12 @@ struct DashboardWindowView: View {
                 .foregroundStyle(BrandPalette.labelMuted)
             Text(value)
                 .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.white)
+                .foregroundStyle(BrandPalette.textPrimary)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(BrandPalette.ink(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func abbreviatePath(_ path: String) -> String {
