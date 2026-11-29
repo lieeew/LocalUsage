@@ -123,7 +123,7 @@ struct DashboardWindowView: View {
                     subtitle: nil
                 )
 
-                // Hero 2x2 KPI + 31d rounded bars card (matching reference screenshot)
+                // Hero 2x2 KPI + 30d rounded bars card (matching reference screenshot)
                 AccountCardView(
                     title: t.totalConsumptionTitle,
                     subtitle: t.totalConsumptionSubtitle,
@@ -318,7 +318,7 @@ struct DashboardWindowView: View {
 
                 PillSegmentedControl(
                     selection: $store.selectedDays,
-                    options: [7, 31, 90].map { ($0, t.rangeDays($0)) },
+                    options: [7, 30, 90].map { ($0, t.rangeDays($0)) },
                     fontSize: 12
                 )
                 .frame(width: 180)
@@ -452,7 +452,7 @@ struct DashboardWindowView: View {
                     Text(t.cursorDailyLinesChartTitle)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(BrandPalette.labelMuted)
-                    Chart(extras.dailyLines.suffix(31)) { item in
+                    Chart(extras.dailyLines.suffix(30)) { item in
                         BarMark(
                             x: .value("Date", item.date),
                             y: .value("Lines", item.totalAcceptedLines)

@@ -58,7 +58,7 @@ struct PricingAndAggregatorTests {
         #expect(cache.key(for: start) == DateUtils.localDayKey(from: start, calendar: cal))
     }
 
-    @Test("31-day summary latest tokens fallback and cumulative series")
+    @Test("30-day summary latest tokens fallback and cumulative series")
     func aggregatorLatestTokensAndCumulativeCurve() {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
@@ -82,8 +82,8 @@ struct PricingAndAggregatorTests {
             )
         ]
 
-        let summary = UsageAggregator.summarize(dailyByDate: daily, windowDays: 31, endingOn: today, calendar: cal)
-        #expect(summary.dailyPoints.count == 31)
+        let summary = UsageAggregator.summarize(dailyByDate: daily, windowDays: 30, endingOn: today, calendar: cal)
+        #expect(summary.dailyPoints.count == 30)
         #expect(summary.todayTokens == 0)
         #expect(summary.latestTokens == 5000)
         #expect(summary.latestTokensDateKey == dayMinus1)

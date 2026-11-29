@@ -15,7 +15,7 @@
 ## 界面截图
 
 ### 全部用量总览
-类 OpenUsage 风格的中性卡片布局，聚合全部已启用本地数据源的 2×2 核心指标卡片、近 31 天活动柱状条、胶囊分段筛选器、交互式消耗曲线与 Token 构成。
+类 OpenUsage 风格的中性卡片布局，聚合全部已启用本地数据源的 2×2 核心指标卡片、近 30 天活动柱状条、胶囊分段筛选器、交互式消耗曲线与 Token 构成。
 
 <p align="center">
   <img src="docs/assets/zh/screenshot-overview.png" alt="LocalUsage 全部用量总览" width="100%" />
