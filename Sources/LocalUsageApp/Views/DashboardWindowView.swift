@@ -65,7 +65,7 @@ struct DashboardWindowView: View {
                     NavigationLink(value: DashboardNavItem.source(snap.source.id)) {
                         HStack(spacing: 6) {
                             Image(systemName: BrandPalette.symbol(for: provider))
-                                .foregroundStyle(BrandPalette.color(for: provider))
+                                .foregroundStyle(BrandPalette.labelMuted)
                                 .frame(width: 16)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(snap.source.displayName)
@@ -121,7 +121,7 @@ struct DashboardWindowView: View {
             VStack(alignment: .leading, spacing: 18) {
                 topActionBar(
                     title: t.overviewTitle,
-                    subtitle: t.overviewSubtitle(sourceCount: store.enabledSnapshots.count)
+                    subtitle: nil
                 )
 
                 // Hero 2x2 KPI + 31d rounded bars card (matching reference screenshot)
@@ -129,7 +129,7 @@ struct DashboardWindowView: View {
                     title: t.totalConsumptionTitle,
                     subtitle: t.totalConsumptionSubtitle,
                     provider: nil,
-                    accuracyBadge: t.localOfflineBadge,
+                    accuracyBadge: nil,
                     summary: summary,
                     accentColor: BrandPalette.overviewTeal,
                     compact: false
@@ -155,20 +155,29 @@ struct DashboardWindowView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(BrandPalette.textPrimary)
 
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14)], spacing: 14) {
-                            ForEach(Array(store.enabledSnapshots.enumerated()), id: \.element.id) { idx, snap in
-                                AccountCardView(
-                                    title: snap.source.displayName,
-                                    subtitle: abbreviatePath(snap.source.path),
-                                    provider: snap.source.provider,
-                                    accuracyBadge: snap.accuracy.badgeLabel(language: store.language),
-                                    summary: store.summary(for: snap),
-                                    accentColor: BrandPalette.seriesColor(index: idx),
-                                    compact: true,
-                                    onSelect: {
-                                        store.selectedNav = .source(snap.source.id)
+                        let colorIndex = Dictionary(
+                            store.enabledSnapshots.enumerated().map { ($0.element.id, $0.offset) },
+                            uniquingKeysWith: { first, _ in first }
+                        )
+                        ForEach(ProviderKind.allCases.filter { !store.snapshots(for: $0).isEmpty }) { provider in
+                            VStack(alignment: .leading, spacing: 8) {
+                                ProviderSectionHeader(provider: provider, title: provider.displayName)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14)], spacing: 14) {
+                                    ForEach(store.snapshots(for: provider)) { snap in
+                                        AccountCardView(
+                                            title: snap.source.displayName,
+                                            subtitle: abbreviatePath(snap.source.path),
+                                            provider: snap.source.provider,
+                                            accuracyBadge: nil,
+                                            summary: store.summary(for: snap),
+                                            accentColor: BrandPalette.seriesColor(index: colorIndex[snap.id] ?? 0),
+                                            compact: true,
+                                            onSelect: {
+                                                store.selectedNav = .source(snap.source.id)
+                                            }
+                                        )
                                     }
-                                )
+                                }
                             }
                         }
                     }
@@ -233,17 +242,12 @@ struct DashboardWindowView: View {
         let t = store.l10n
         let summary = store.summary(for: snap)
         let accent = BrandPalette.color(for: snap.source.provider)
-        let badge = snap.accuracy.badgeLabel(language: store.language)
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 topActionBar(
                     title: snap.source.displayName,
-                    subtitle: t.sourceDetailSubtitle(
-                        path: abbreviatePath(snap.source.path),
-                        badge: badge,
-                        durationMs: snap.scanDurationMs
-                    )
+                    subtitle: abbreviatePath(snap.source.path)
                 )
 
                 if let warning = snap.warning {
@@ -259,7 +263,7 @@ struct DashboardWindowView: View {
                     title: snap.source.displayName,
                     subtitle: abbreviatePath(snap.source.path),
                     provider: snap.source.provider,
-                    accuracyBadge: badge,
+                    accuracyBadge: nil,
                     summary: summary,
                     accentColor: accent,
                     compact: false
@@ -291,25 +295,17 @@ struct DashboardWindowView: View {
 
     // MARK: - Subcomponents
 
-    private func topActionBar(title: String, subtitle: String) -> some View {
+    private func topActionBar(title: String, subtitle: String?) -> some View {
         let t = store.l10n
         return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(BrandPalette.textPrimary)
-                Text(subtitle)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(BrandPalette.labelMuted)
-                if let updated = store.lastUpdated {
-                    TimelineView(.periodic(from: .now, by: 30)) { _ in
-                        Text(t.lastUpdatedLine(
-                            relative: UsageFormat.relativeTime(updated, language: store.language),
-                            durationMs: store.lastTotalDurationMs
-                        ))
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(BrandPalette.labelMuted.opacity(0.8))
-                    }
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(BrandPalette.labelMuted)
                 }
             }
 
@@ -321,31 +317,22 @@ struct DashboardWindowView: View {
                     .foregroundStyle(BrandPalette.labelMuted)
                     .fixedSize()
 
-                Picker(t.rangeLabel, selection: $store.selectedDays) {
-                    Text(t.rangeDays(7)).tag(7)
-                    Text(t.rangeDays(31)).tag(31)
-                    Text(t.rangeDays(90)).tag(90)
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .fixedSize()
+                PillSegmentedControl(
+                    selection: $store.selectedDays,
+                    options: [7, 31, 90].map { ($0, t.rangeDays($0)) },
+                    fontSize: 12
+                )
+                .frame(width: 180)
             }
 
-            Button {
+            CircleIconButton(
+                systemName: "arrow.clockwise",
+                help: "\(t.refreshButton) (⌘R)",
+                size: 30,
+                isBusy: store.isScanning
+            ) {
                 Task { await store.refreshAll() }
-            } label: {
-                HStack(spacing: 5) {
-                    if store.isScanning {
-                        ProgressView().controlSize(.small).scaleEffect(0.75)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    Text(t.refreshButton)
-                }
-                .font(.system(size: 12, weight: .medium))
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
             .keyboardShortcut("r", modifiers: .command)
             .disabled(store.isScanning)
         }
@@ -378,15 +365,15 @@ struct DashboardWindowView: View {
                     ForEach(segments, id: \.0) { seg in
                         let frac = CGFloat(seg.1) / CGFloat(total)
                         if frac > 0.002 {
-                            RoundedRectangle(cornerRadius: 3)
+                            Capsule()
                                 .fill(seg.2)
-                                .frame(width: max(3, geo.size.width * frac - 2))
+                                .frame(width: max(4, geo.size.width * frac - 2))
                         }
                     }
                 }
             }
-            .frame(height: 10)
-            .background(BrandPalette.ink(0.06), in: RoundedRectangle(cornerRadius: 4))
+            .frame(height: 8)
+            .background(BrandPalette.ink(0.10), in: Capsule())
 
             HStack(spacing: 18) {
                 ForEach(segments, id: \.0) { seg in
@@ -495,7 +482,7 @@ struct DashboardWindowView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(BrandPalette.ink(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .groupCardStyle()
     }
 
     private func abbreviatePath(_ path: String) -> String {

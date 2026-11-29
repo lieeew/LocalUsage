@@ -2,98 +2,401 @@ import AppKit
 import SwiftUI
 import LocalUsageCore
 
-/// Compact popover shown from the menu bar: today's overview plus one line per enabled source.
+/// Compact popover shown from the menu bar (OpenUsage-style): an Overview tab ranking today's
+/// sources by share, and an All Sources tab with provider-grouped cards.
 struct MenuBarPanelView: View {
     let store: UsageStore
 
+    private enum PanelTab: Hashable {
+        case overview
+        case allSources
+    }
+
     @Environment(\.openWindow) private var openWindow
+    @State private var tab: PanelTab = .overview
+    @State private var contentHeight: CGFloat = 0
+    @State private var panelHeight: CGFloat = 0
+
+    private static let maxContentHeight: CGFloat = 470
 
     var body: some View {
         let t = store.l10n
-        VStack(alignment: .leading, spacing: 12) {
-            AccountCardView(
-                title: t.totalConsumptionTitle,
-                subtitle: nil,
-                provider: nil,
-                accuracyBadge: nil,
-                summary: store.sidebarOverview,
-                accentColor: BrandPalette.overviewTeal,
-                compact: true
+        VStack(spacing: 0) {
+            PillSegmentedControl(
+                selection: $tab,
+                options: [(.overview, t.sidebarOverview), (.allSources, t.sidebarAllSources)]
             )
+            .padding([.horizontal, .top], 12)
+            .padding(.bottom, 8)
 
-            if !store.enabledSnapshots.isEmpty {
-                VStack(spacing: 6) {
-                    ForEach(store.enabledSnapshots) { snap in
-                        sourceRow(snap)
+            ScrollView {
+                Group {
+                    switch tab {
+                    case .overview: overviewTab
+                    case .allSources: allSourcesTab
                     }
                 }
-                .padding(.horizontal, 4)
-            }
-
-            Divider().overlay(BrandPalette.ink(0.08))
-
-            HStack(spacing: 8) {
-                Button {
-                    openDashboard()
-                } label: {
-                    Label(t.openDashboardButton, systemImage: "macwindow")
-                }
-
-                Button {
-                    Task { await store.refreshAll() }
-                } label: {
-                    if store.isScanning {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: PanelContentHeightKey.self, value: geo.size.height)
                     }
-                }
-                .help(t.refreshButton)
-                .disabled(store.isScanning)
-
-                Spacer()
-
-                Button(t.quitButton) {
-                    NSApp.terminate(nil)
-                }
+                )
             }
-            .controlSize(.small)
-            .buttonStyle(.bordered)
+            .scrollIndicators(.never)
+            .frame(height: min(max(contentHeight, 60), Self.maxContentHeight))
+            .onPreferenceChange(PanelContentHeightKey.self) { contentHeight = $0 }
+            // Only the pill slides; swapping content/height animated would fight the window resize and flicker.
+            .transaction { $0.animation = nil }
+
+            footer
+                .transaction { $0.animation = nil }
         }
-        .padding(12)
-        .frame(width: 340)
+        .frame(width: 360)
         .background(BrandPalette.windowBackground)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+        .background(MenuBarWindowTopAnchor(height: panelHeight))
         .environment(\.appLanguage, store.language)
         .environment(\.locale, store.language.locale)
     }
 
-    private func sourceRow(_ snap: SourceUsageSnapshot) -> some View {
-        let s = store.sidebarSummary(for: snap)
-        let accent = BrandPalette.color(for: snap.source.provider)
-        return Button {
-            store.selectedNav = .source(snap.source.id)
-            openDashboard()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: BrandPalette.symbol(for: snap.source.provider))
-                    .foregroundStyle(accent)
-                    .frame(width: 16)
-                Text(snap.source.displayName)
-                    .font(.system(size: 12, weight: .medium))
+    // MARK: - Shared metric helpers
+
+    private var overall: UsageSummaryMetrics { store.sidebarOverview }
+
+    /// Shares and headline values use cost when anything is priced, otherwise tokens.
+    private var usesCost: Bool { overall.hasWindowCost }
+
+    private func todayValue(_ s: UsageSummaryMetrics) -> Double {
+        usesCost ? s.todayCostUSD : Double(s.todayTokens)
+    }
+
+    private func windowValue(_ s: UsageSummaryMetrics) -> Double {
+        usesCost ? s.windowCostUSD : Double(s.windowTokens)
+    }
+
+    private func share(_ value: Double, of total: Double) -> Double {
+        total > 0 ? value / total : 0
+    }
+
+    private func tokensText(_ count: Int64) -> String {
+        "\(UsageFormat.compactTokens(count)) \(store.l10n.tokensUnit)"
+    }
+
+    // MARK: - Overview tab
+
+    private var overviewTab: some View {
+        let t = store.l10n
+        let rows = store.enabledSnapshots.map { ($0, store.sidebarSummary(for: $0)) }
+        let active = rows
+            .filter { $0.1.todayTokens > 0 || $0.1.todayCostUSD > 0 }
+            .sorted { todayValue($0.1) > todayValue($1.1) }
+        let idle = rows.filter { $0.1.todayTokens == 0 && $0.1.todayCostUSD == 0 }
+        let todayTotal = todayValue(overall)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            overviewHeader
+
+            if rows.isEmpty {
+                Text(t.panelNoSources)
+                    .font(.system(size: 12))
+                    .foregroundStyle(BrandPalette.labelMuted)
+            }
+
+            if !active.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionLabel(t.kpiToday)
+                    ForEach(active, id: \.0.id) { snap, s in
+                        activeRow(snap, summary: s, fraction: share(todayValue(s), of: todayTotal))
+                    }
+                }
+            }
+
+            if !idle.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionLabel(t.panelIdleToday)
+                        .opacity(0.7)
+                    ForEach(idle, id: \.0.id) { snap, s in
+                        idleRow(snap, summary: s)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var overviewHeader: some View {
+        let t = store.l10n
+        let s = overall
+        let headline = usesCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens)
+        let windowLine = usesCost
+            ? "\(UsageFormat.cost(s.windowCostUSD)) · \(tokensText(s.windowTokens))"
+            : tokensText(s.windowTokens)
+
+        return HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.totalConsumptionTitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(BrandPalette.labelMuted)
+                Text(headline)
+                    .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(BrandPalette.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-                Text(s.hasTodayCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens))
-                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(accent)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(t.rangeDays(UsageStore.sidebarWindowDays))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(BrandPalette.labelMuted)
+                Text(windowLine)
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(BrandPalette.ink(0.78))
+            }
+        }
+        .padding(12)
+        .groupCardStyle()
+    }
+
+    private func activeRow(_ snap: SourceUsageSnapshot, summary s: UsageSummaryMetrics, fraction: Double) -> some View {
+        Button {
+            openSource(snap)
+        } label: {
+            HStack(spacing: 10) {
+                UsageRing(fraction: fraction, symbol: BrandPalette.symbol(for: snap.source.provider))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(snap.source.displayName)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(BrandPalette.textPrimary)
+                        .lineLimit(1)
+                    Text(snap.source.provider.shortName)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(BrandPalette.labelMuted)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(s.hasTodayCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens))
+                        .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(BrandPalette.textPrimary)
+                    Text(s.hasTodayCost ? tokensText(s.todayTokens) : "\(Int((fraction * 100).rounded()))%")
+                        .font(.system(size: 11.5).monospacedDigit())
+                        .foregroundStyle(BrandPalette.labelMuted)
+                }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
+    private func idleRow(_ snap: SourceUsageSnapshot, summary s: UsageSummaryMetrics) -> some View {
+        Button {
+            openSource(snap)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: BrandPalette.symbol(for: snap.source.provider))
+                    .font(.system(size: 12))
+                    .frame(width: 18)
+                Text(snap.source.displayName)
+                    .font(.system(size: 12.5))
+                    .lineLimit(1)
+                Text(snap.source.provider.shortName)
+                    .font(.system(size: 11))
+                    .foregroundStyle(BrandPalette.ink(0.35))
+                Spacer(minLength: 8)
+                Text("\(store.l10n.rangeDays(UsageStore.sidebarWindowDays)) \(UsageFormat.compactTokens(s.windowTokens))")
+                    .font(.system(size: 11.5).monospacedDigit())
+            }
+            .foregroundStyle(BrandPalette.ink(0.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - All Sources tab
+
+    private var allSourcesTab: some View {
+        let t = store.l10n
+        let providers = ProviderKind.allCases.filter { !store.snapshots(for: $0).isEmpty }
+        return VStack(alignment: .leading, spacing: 14) {
+            if providers.isEmpty {
+                Text(t.panelNoSources)
+                    .font(.system(size: 12))
+                    .foregroundStyle(BrandPalette.labelMuted)
+            }
+            ForEach(providers) { provider in
+                VStack(alignment: .leading, spacing: 8) {
+                    ProviderSectionHeader(provider: provider, title: provider.displayName)
+                        .padding(.horizontal, 2)
+                    ForEach(store.snapshots(for: provider)) { snap in
+                        sourceGroupCard(snap)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func sourceGroupCard(_ snap: SourceUsageSnapshot) -> some View {
+        let t = store.l10n
+        let s = store.sidebarSummary(for: snap)
+        return Button {
+            openSource(snap)
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text(snap.source.displayName)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(BrandPalette.labelMuted)
+                        .lineLimit(1)
+                    Spacer()
+                }
+                MetricRow(
+                    label: t.kpiToday,
+                    fraction: share(todayValue(s), of: todayValue(overall)),
+                    value: s.hasTodayCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens),
+                    secondary: s.hasTodayCost ? UsageFormat.compactTokens(s.todayTokens) : nil
+                )
+                MetricRow(
+                    label: t.metricLast31Days,
+                    fraction: share(windowValue(s), of: windowValue(overall)),
+                    value: s.hasWindowCost ? UsageFormat.cost(s.windowCostUSD) : UsageFormat.compactTokens(s.windowTokens),
+                    secondary: s.hasWindowCost ? UsageFormat.compactTokens(s.windowTokens) : nil
+                )
+                MetricRow(
+                    label: t.metricRequests,
+                    value: UsageFormat.exactInt(Int64(s.windowRequestCount))
+                )
+                if let warning = snap.warning {
+                    Label(warning.message(language: store.language), systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.orange)
+                        .lineLimit(2)
+                }
+            }
+            .padding(10)
+            .groupCardStyle()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Footer
+
+    private var footer: some View {
+        let t = store.l10n
+        return HStack(spacing: 8) {
+            if store.isScanning {
+                ProgressView().controlSize(.small).scaleEffect(0.7)
+                Text(t.panelScanning)
+            } else {
+                TimelineView(.periodic(from: .now, by: 30)) { _ in
+                    Text(t.panelUpdated(relative: UsageFormat.relativeTime(store.lastUpdated, language: store.language)))
+                }
+            }
+            Spacer()
+            CircleIconButton(systemName: "arrow.clockwise", help: t.refreshButton, isBusy: store.isScanning) {
+                Task { await store.refreshAll() }
+            }
+            .disabled(store.isScanning)
+            CircleIconButton(systemName: "macwindow", help: t.openDashboardButton) {
+                openDashboard()
+            }
+            Menu {
+                Button(t.openDashboardButton) { openDashboard() }
+                Button(t.refreshButton) { Task { await store.refreshAll() } }
+                    .disabled(store.isScanning)
+                Button(t.sidebarSettings) {
+                    store.selectedNav = .settings
+                    openDashboard()
+                }
+                Divider()
+                Button(t.quitButton) { NSApp.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(BrandPalette.ink(0.78))
+                    .frame(width: 28, height: 28)
+                    .background(BrandPalette.ink(0.08), in: Circle())
+                    .contentShape(Circle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(t.moreMenu)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(BrandPalette.labelMuted)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(BrandPalette.ink(0.03))
+        .overlay(alignment: .top) {
+            Rectangle().fill(BrandPalette.ink(0.08)).frame(height: 1)
+        }
+    }
+
+    private func openSource(_ snap: SourceUsageSnapshot) {
+        store.selectedNav = .source(snap.source.id)
+        openDashboard()
+    }
+
     private func openDashboard() {
         openWindow(id: "dashboard")
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// MenuBarExtra grows its window when the content gets taller but never shrinks it, so switching back
+/// to a shorter tab leaves the content centered in an oversized window (a blank strip under the menu
+/// bar). This sets the window height to the panel's measured height, keeping the top edge in place.
+private struct MenuBarWindowTopAnchor: NSViewRepresentable {
+    /// Measured height of the whole panel (the hosting view's fittingSize is always zero here).
+    let height: CGFloat
+
+    final class Coordinator {
+        var targetHeight: CGFloat = 0
+        var observer: NSObjectProtocol?
+
+        deinit {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+        }
+
+        func refit(_ window: NSWindow?) {
+            guard let window, targetHeight > 0 else { return }
+            if observer == nil {
+                // SwiftUI may resize the window again after us; re-apply the panel height when it does.
+                observer = NotificationCenter.default.addObserver(
+                    forName: NSWindow.didResizeNotification,
+                    object: window,
+                    queue: .main
+                ) { [weak self] note in self?.refit(note.object as? NSWindow) }
+            }
+            var frame = window.frame
+            guard abs(frame.height - targetHeight) > 0.5 else { return }
+            let top = frame.maxY
+            frame.size.height = targetHeight
+            frame.origin.y = top - targetHeight
+            window.setFrame(frame, display: true, animate: false)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.targetHeight = height
+        // Resize in the same update so the content never renders centered in the old, taller window.
+        if let window = nsView.window {
+            coordinator.refit(window)
+        } else {
+            DispatchQueue.main.async { coordinator.refit(nsView.window) }
+        }
+    }
+}
+
+private struct PanelContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

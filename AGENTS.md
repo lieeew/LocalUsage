@@ -25,3 +25,11 @@ LocalUsage is a lightweight, offline-first native macOS SwiftUI desktop app (`ma
   - Pushing an explicit `vX.Y.Z` tag or running `workflow_dispatch` (with optional `version` override and `publish_release` toggle) publishes that version cleanly.
   - Re-running the workflow on a commit that already has a `vX.Y.Z` tag reuses that tag idempotently instead of minting a duplicate version.
 - **Legacy `latest` cleanup rule**: If deleting a GitHub Release manually, always delete the GitHub Release *before* (or together with via `gh release delete <tag> --cleanup-tag`) deleting the remote git tag, otherwise GitHub converts the Release into an untagged draft.
+
+## Feature Completion Workflow
+
+- After **every** completed feature or change, before reporting it done:
+  1. Run `bash scripts/build-app.sh --install --open` to build, install, and launch the app locally.
+  2. `git commit` the change with a Conventional Commit subject (see the release policy above). Commit only — do not push unless explicitly asked.
+- New features go on a dedicated branch (e.g. `feat/<topic>`), not directly on `main`.
+- Toolchain note: `scripts/build-app.sh` already auto-selects `MacOSX26.5.sdk` when only Command Line Tools are installed. Plain `swift build` / `swift test` do not, so if they fail with `plugin for module 'SwiftUIMacros' not found`, prefix them with `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`.
