@@ -11,6 +11,42 @@ CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
+INSTALL_APP=false
+OPEN_APP=false
+INSTALL_DIR="${INSTALL_DIR:-$HOME/Applications}"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --install)
+      INSTALL_APP=true
+      shift
+      ;;
+    --install-dir)
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --install-dir requires a directory path" >&2
+        exit 1
+      fi
+      INSTALL_DIR="$2"
+      shift 2
+      ;;
+    --open)
+      OPEN_APP=true
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: bash scripts/build-app.sh [--install] [--install-dir <dir>] [--open]"
+      echo "  --install            Install built app into \$INSTALL_DIR (default: ~/Applications)"
+      echo "  --install-dir <dir>  Override installation directory (e.g. /Applications)"
+      echo "  --open               Launch the app after building/installing"
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
 SDK_FLAGS=()
 if [[ -z "${SDKROOT:-}" ]] && [[ ! -d "/Applications/Xcode.app" ]] && [[ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]]; then
   export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
@@ -162,3 +198,41 @@ codesign --force --deep --sign - "$APP_BUNDLE"
 
 echo "Done! Built macOS app at: $APP_BUNDLE"
 du -sh "$APP_BUNDLE"
+
+TARGET_APP="$APP_BUNDLE"
+
+if [[ "$INSTALL_APP" == true ]]; then
+  INSTALL_PATH="$INSTALL_DIR/$APP_NAME.app"
+  echo "[Install] Installing to $INSTALL_PATH..."
+
+  if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
+    osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+    for _ in {1..10}; do
+      pgrep -x "$APP_NAME" >/dev/null 2>&1 || break
+      sleep 0.2
+    done
+    if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
+      pkill -x "$APP_NAME" || true
+      sleep 0.2
+    fi
+  fi
+
+  mkdir -p "$INSTALL_DIR"
+  rm -rf "$INSTALL_PATH"
+  ditto "$APP_BUNDLE" "$INSTALL_PATH"
+  xattr -dr com.apple.quarantine "$INSTALL_PATH" >/dev/null 2>&1 || true
+  codesign --verify --deep --strict "$INSTALL_PATH"
+
+  LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  if [[ -x "$LSREGISTER" ]]; then
+    "$LSREGISTER" -f "$INSTALL_PATH"
+  fi
+
+  TARGET_APP="$INSTALL_PATH"
+  echo "Installed macOS app at: $INSTALL_PATH"
+  du -sh "$INSTALL_PATH"
+fi
+
+if [[ "$OPEN_APP" == true ]]; then
+  open "$TARGET_APP"
+fi

@@ -35,8 +35,11 @@ swift test
 # Build release binary and package dist/LocalUsage.app
 bash scripts/build-app.sh
 
-# Open the built app
-open dist/LocalUsage.app
+# Build and install to ~/Applications/LocalUsage.app (use --install-dir /Applications for system-wide)
+bash scripts/build-app.sh --install
+
+# Build, install, and launch immediately
+bash scripts/build-app.sh --install --open
 ```
 
 > **Note for macOS Command Line Tools without Xcode.app**: `scripts/build-app.sh` automatically detects if `MacOSX26.5.sdk` should be used when CLT's `MacOSX27.0.sdk` omits `SwiftUIMacros`.
