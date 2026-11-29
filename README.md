@@ -88,7 +88,7 @@ bash scripts/build-app.sh --install --open
 python3 scripts/sync-pricing.py
 ```
 
-Pushing code changes to `main` (or pushing a `v*` tag) automatically runs tests and builds a `.dmg` via `.github/workflows/build-dmg.yml` (uploaded to Actions Artifacts and rolling `latest` Release / tagged Release; daily pricing bot commits are skipped).
+Pushing code changes to `main` automatically runs tests, increments the semantic version (`v1.0.0` → `v1.0.1` / `v1.1.0` / `v2.0.0` based on Conventional Commits), builds a `.dmg`, and publishes a **new immutable GitHub Release** via `.github/workflows/build-dmg.yml` (preserving all historical releases; docs-only and daily pricing bot commits are skipped). Manual `v*` tags and `workflow_dispatch` builds are also supported.
 
 > **Note for macOS Command Line Tools without Xcode.app**: `scripts/build-app.sh` automatically detects if `MacOSX26.5.sdk` should be used when CLT's `MacOSX27.0.sdk` omits `SwiftUIMacros`.
 

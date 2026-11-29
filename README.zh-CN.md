@@ -88,7 +88,7 @@ bash scripts/build-app.sh --install --open
 python3 scripts/sync-pricing.py
 ```
 
-向 `main` 分支推送代码变更（或推送 `v*` 标签）会自动触发 `.github/workflows/build-dmg.yml` 运行测试并构建 `.dmg`（上传至 Actions Artifacts 及滚动 `latest` Release / 对应标签 Release；每日自动定价同步提交会自动跳过）。
+向 `main` 分支推送代码变更会自动触发 `.github/workflows/build-dmg.yml` 运行测试、按 Conventional Commits 自动递增语义化版本号（`v1.0.0` → `v1.0.1` / `v1.1.0` / `v2.0.0`）、构建 `.dmg` 并发布**全新的正式 GitHub Release**（完整保留所有历史版本；纯文档变更与每日自动定价同步提交会自动跳过）。同时也支持手动推送 `v*` 标签或通过 `workflow_dispatch` 手动触发发布。
 
 > **仅安装 macOS Command Line Tools（无 Xcode.app）的用户注意**：当 CLT 的 `MacOSX27.0.sdk` 缺少 `SwiftUIMacros` 时，`scripts/build-app.sh` 会自动切换至 `MacOSX26.5.sdk` 完成编译。
 
