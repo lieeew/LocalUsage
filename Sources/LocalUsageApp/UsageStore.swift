@@ -111,6 +111,7 @@ final class UsageStore {
     private let cacheStore: UsageCacheStore
     private let scanners: [ProviderKind: any UsageScanning]
     @ObservationIgnored private var refreshTimer: Timer?
+    @ObservationIgnored private var pendingRefresh = false
 
     init() {
         let store = UsageCacheStore()
@@ -207,11 +208,19 @@ final class UsageStore {
         return models.sorted()
     }
 
+    /// Runs a full incremental scan. Calls made while a scan is in flight are coalesced into
+    /// one follow-up scan, so config changes (new source, custom rates, CSV import) are never dropped.
     func refreshAll() async {
-        guard !isScanning else { return }
+        guard !isScanning else {
+            pendingRefresh = true
+            return
+        }
         isScanning = true
         defer { isScanning = false }
-        await performScan()
+        repeat {
+            pendingRefresh = false
+            await performScan()
+        } while pendingRefresh
     }
 
     private func performScan() async {
