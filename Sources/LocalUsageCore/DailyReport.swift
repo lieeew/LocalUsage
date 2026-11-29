@@ -1,34 +1,11 @@
 import Foundation
 
-/// Usage totals for a single local day, merged across sources.
-public struct DayTotals: Hashable, Sendable {
-    public var tokens: TokenUsage
-    public var costUSD: Double
-    public var hasCost: Bool
-    public var requestCount: Int
-
-    public init(tokens: TokenUsage = .zero, costUSD: Double = 0, hasCost: Bool = false, requestCount: Int = 0) {
-        self.tokens = tokens
-        self.costUSD = costUSD
-        self.hasCost = hasCost
-        self.requestCount = requestCount
-    }
-
-    init(_ record: DailyUsageRecord?) {
-        self.init(
-            tokens: record?.tokens ?? .zero,
-            costUSD: record?.costUSD ?? 0,
-            hasCost: record?.hasCost ?? false,
-            requestCount: record?.requestCount ?? 0
-        )
-    }
-}
-
 public struct ModelShare: Hashable, Sendable, Identifiable {
     public var id: String { model }
     public let model: String
     public let tokens: Int64
     public let costUSD: Double
+    public let hasCost: Bool
     public let requestCount: Int
     /// Fraction of today's tokens, 0...1.
     public let share: Double
@@ -56,12 +33,13 @@ public struct DailyReportDay: Hashable, Sendable, Identifiable {
 public struct DailyReport: Hashable, Sendable {
     public let dateKey: String
     public let date: Date
-    public let today: DayTotals
-    public let yesterday: DayTotals
-    /// Percent change of tokens vs yesterday; nil when yesterday had no usage.
+    /// Today's usage merged across sources (an empty record when idle).
+    public let today: DailyUsageRecord
+    public let yesterday: DailyUsageRecord
+    /// Percent change vs yesterday; nil when yesterday had none of that metric.
     public let tokenDeltaPercent: Double?
-    /// Percent change of cost vs yesterday; nil when yesterday had no priced usage.
     public let costDeltaPercent: Double?
+    public let requestDeltaPercent: Double?
     public let topModels: [ModelShare]
     public let providerShares: [ProviderShare]
     /// Last 7 local days, oldest first, ending today.
@@ -70,8 +48,10 @@ public struct DailyReport: Hashable, Sendable {
     public let streakDays: Int
     /// cacheRead / prompt tokens for today, nil when there were no prompt tokens.
     public let cacheHitRate: Double?
+    /// Output / input tokens for today, nil when there was no input.
+    public let outputRatio: Double?
 
-    public var isEmpty: Bool { today.tokens.total == 0 && today.requestCount == 0 }
+    public var isEmpty: Bool { !today.hasActivity }
     public var favoriteModel: ModelShare? { topModels.first }
     public var favoriteProvider: ProviderShare? { providerShares.first }
 
@@ -80,48 +60,50 @@ public struct DailyReport: Hashable, Sendable {
         return last7Days.reduce(0) { $0 + $1.tokens } / Int64(last7Days.count)
     }
 
-    static let ignoredModels: Set<String> = ["unattributed"]
-
     public static func build(
         snapshots: [SourceUsageSnapshot],
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> DailyReport {
-        let merged = UsageAggregator.mergeDaily(snapshots: snapshots)
-        let todayKey = DateUtils.localDayKey(from: now, calendar: calendar)
-        let yesterdayKey = DateUtils.localDayKey(from: DateUtils.startOfLocalDay(daysAgo: 1, from: now, calendar: calendar), calendar: calendar)
+        func dayKey(daysAgo: Int) -> String {
+            DateUtils.localDayKey(from: DateUtils.startOfLocalDay(daysAgo: daysAgo, from: now, calendar: calendar), calendar: calendar)
+        }
 
-        let todayRec = merged[todayKey]
-        let today = DayTotals(todayRec)
-        let yesterday = DayTotals(merged[yesterdayKey])
+        let merged = UsageAggregator.mergeDaily(snapshots: snapshots)
+        let todayKey = dayKey(daysAgo: 0)
+        let yesterdayKey = dayKey(daysAgo: 1)
+        let today = merged[todayKey] ?? DailyUsageRecord(date: todayKey)
+        let yesterday = merged[yesterdayKey] ?? DailyUsageRecord(date: yesterdayKey)
         let todayTotal = today.tokens.total
 
         func share(_ tokens: Int64) -> Double {
             todayTotal > 0 ? Double(tokens) / Double(todayTotal) : 0
         }
 
-        let topModels = (todayRec.map { Array($0.models.values) } ?? [])
-            .filter { !ignoredModels.contains($0.model) && ($0.tokens.total > 0 || $0.requestCount > 0) }
+        let topModels = today.models.values
+            .filter { $0.model != ModelUsageRecord.unattributedModel && $0.hasActivity }
             .sorted { lhs, rhs in
                 if lhs.costUSD != rhs.costUSD { return lhs.costUSD > rhs.costUSD }
                 if lhs.tokens.total != rhs.tokens.total { return lhs.tokens.total > rhs.tokens.total }
                 if lhs.requestCount != rhs.requestCount { return lhs.requestCount > rhs.requestCount }
                 return lhs.model < rhs.model
             }
-            .map { ModelShare(model: $0.model, tokens: $0.tokens.total, costUSD: $0.costUSD, requestCount: $0.requestCount, share: share($0.tokens.total)) }
+            .map {
+                ModelShare(
+                    model: $0.model, tokens: $0.tokens.total, costUSD: $0.costUSD, hasCost: $0.hasCost,
+                    requestCount: $0.requestCount, share: share($0.tokens.total)
+                )
+            }
 
-        var byProvider: [ProviderKind: DayTotals] = [:]
-        for snap in snapshots {
-            guard let rec = snap.dailyByDate[todayKey] else { continue }
-            var totals = byProvider[snap.source.provider, default: DayTotals()]
-            totals.tokens.add(rec.tokens)
-            totals.costUSD += rec.costUSD
-            totals.requestCount += rec.requestCount
-            byProvider[snap.source.provider] = totals
-        }
-        let providerShares = byProvider
-            .filter { $0.value.tokens.total > 0 || $0.value.requestCount > 0 }
-            .map { ProviderShare(provider: $0.key, tokens: $0.value.tokens.total, costUSD: $0.value.costUSD, requestCount: $0.value.requestCount, share: share($0.value.tokens.total)) }
+        let providerShares = Dictionary(grouping: snapshots, by: \.source.provider)
+            .compactMapValues { UsageAggregator.mergeDaily(snapshots: $0)[todayKey] }
+            .filter { $0.value.hasActivity }
+            .map {
+                ProviderShare(
+                    provider: $0.key, tokens: $0.value.tokens.total, costUSD: $0.value.costUSD,
+                    requestCount: $0.value.requestCount, share: share($0.value.tokens.total)
+                )
+            }
             .sorted { lhs, rhs in
                 if lhs.tokens != rhs.tokens { return lhs.tokens > rhs.tokens }
                 if lhs.requestCount != rhs.requestCount { return lhs.requestCount > rhs.requestCount }
@@ -138,13 +120,12 @@ public struct DailyReport: Hashable, Sendable {
         }
 
         var streak = 0
-        while true {
-            let key = DateUtils.localDayKey(from: DateUtils.startOfLocalDay(daysAgo: streak, from: now, calendar: calendar), calendar: calendar)
-            guard let rec = merged[key], rec.tokens.total > 0 || rec.requestCount > 0 else { break }
+        while merged[dayKey(daysAgo: streak)]?.hasActivity == true {
             streak += 1
         }
 
         let prompt = today.tokens.promptTokens
+        let input = today.tokens.input
         return DailyReport(
             dateKey: todayKey,
             date: calendar.startOfDay(for: now),
@@ -152,11 +133,13 @@ public struct DailyReport: Hashable, Sendable {
             yesterday: yesterday,
             tokenDeltaPercent: percentChange(Double(todayTotal), from: Double(yesterday.tokens.total)),
             costDeltaPercent: yesterday.hasCost ? percentChange(today.costUSD, from: yesterday.costUSD) : nil,
+            requestDeltaPercent: percentChange(Double(today.requestCount), from: Double(yesterday.requestCount)),
             topModels: topModels,
             providerShares: providerShares,
             last7Days: last7Days,
             streakDays: streak,
-            cacheHitRate: prompt > 0 ? Double(today.tokens.cacheRead) / Double(prompt) : nil
+            cacheHitRate: prompt > 0 ? Double(today.tokens.cacheRead) / Double(prompt) : nil,
+            outputRatio: input > 0 ? Double(today.tokens.output) / Double(input) : nil
         )
     }
 
@@ -164,4 +147,12 @@ public struct DailyReport: Hashable, Sendable {
         guard base > 0 else { return nil }
         return (value - base) / base * 100
     }
+}
+
+private extension DailyUsageRecord {
+    var hasActivity: Bool { tokens.total > 0 || requestCount > 0 }
+}
+
+private extension ModelUsageRecord {
+    var hasActivity: Bool { tokens.total > 0 || requestCount > 0 }
 }

@@ -43,8 +43,11 @@ struct DailyReportTests {
         #expect(report.yesterday.tokens.total == 500)
         #expect(report.tokenDeltaPercent == 100)
         #expect(report.costDeltaPercent == 100)
+        #expect(report.requestDeltaPercent == 300)
+        #expect(report.outputRatio == 1)
         #expect(report.favoriteModel?.model == "claude-opus")
         #expect(report.favoriteModel?.share == 0.6)
+        #expect(report.favoriteModel?.hasCost == true)
         #expect(!report.topModels.contains { $0.model == "unattributed" })
         #expect(report.providerShares.map(\.provider) == [.claude, .cursor])
         #expect(report.favoriteProvider?.share == 0.8)
@@ -61,6 +64,8 @@ struct DailyReportTests {
         let report = DailyReport.build(snapshots: [only], now: now, calendar: calendar)
         #expect(report.tokenDeltaPercent == nil)
         #expect(report.costDeltaPercent == nil)
+        #expect(report.requestDeltaPercent == nil)
+        #expect(report.topModels.first?.hasCost == false)
         #expect(report.streakDays == 1)
 
         let empty = DailyReport.build(snapshots: [], now: now, calendar: calendar)
@@ -68,6 +73,7 @@ struct DailyReportTests {
         #expect(empty.streakDays == 0)
         #expect(empty.favoriteModel == nil)
         #expect(empty.cacheHitRate == nil)
+        #expect(empty.outputRatio == nil)
     }
 
     @Test("Legacy config JSON decodes daily report defaults")

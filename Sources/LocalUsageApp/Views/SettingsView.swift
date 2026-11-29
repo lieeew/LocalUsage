@@ -3,6 +3,7 @@ import LocalUsageCore
 
 struct SettingsView: View {
     @Bindable var store: UsageStore
+    @Environment(\.dailyReportScheduler) private var dailyReportScheduler
 
     @State private var newModelName: String = ""
     @State private var newInputRate: String = "2.5"
@@ -250,7 +251,6 @@ struct SettingsView: View {
                 }
                 .onChange(of: store.config.dailyReportEnabled) { _, _ in
                     store.saveConfigOnly()
-                    store.dailyReportScheduler?.reschedule()
                 }
 
                 HStack {
@@ -265,7 +265,6 @@ struct SettingsView: View {
                         .disabled(!store.config.dailyReportEnabled)
                         .onChange(of: store.config.dailyReportMinutes) { _, _ in
                             store.saveConfigOnly()
-                            store.dailyReportScheduler?.reschedule()
                         }
                 }
 
@@ -276,7 +275,7 @@ struct SettingsView: View {
 
                 HStack(spacing: 8) {
                     Button(t.dailyReportSendNow) {
-                        Task { await store.dailyReportScheduler?.deliver(force: true) }
+                        Task { await dailyReportScheduler?.sendNow() }
                     }
                     Button(t.dailyReportOpen) {
                         store.showDailyReport()

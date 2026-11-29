@@ -461,6 +461,18 @@ extension L10n {
     }
     var reportFooter: String { t("THANK YOU · SEE YOU TOMORROW", "感谢使用 · 明天见") }
     var reportNoYesterday: String { t("new", "新") }
+    var reportAlmanacDo: String { t("DO", "宜") }
+    var reportAlmanacDont: String { t("DON'T", "忌") }
+    var reportAlmanacGoods: [String] {
+        language == .zhHans
+            ? ["合并 PR", "写测试", "重构", "读文档", "清理 TODO", "早点下班"]
+            : ["Ship it", "Write tests", "Refactor", "Read docs", "Clear TODOs", "Log off early"]
+    }
+    var reportAlmanacBads: [String] {
+        language == .zhHans
+            ? ["熬夜", "硬编码", "跳过测试", "直推 main", "爆 Token", "周五上线"]
+            : ["All-nighters", "Hardcoding", "Skipping tests", "Push to main", "Token binges", "Friday deploys"]
+    }
 
     func reportStreakDays(_ days: Int) -> String {
         language == .zhHans ? "\(days) 天" : "\(days) \(days == 1 ? "day" : "days")"
