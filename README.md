@@ -1,8 +1,41 @@
 # LocalUsage
 
+<p align="center">
+  <img src="docs/assets/hero-banner.jpg" alt="LocalUsage — Offline-First Native macOS AI Usage Tracker" width="100%" />
+</p>
+
 A lightweight, **offline-first** native macOS SwiftUI desktop app for tracking local AI usage across **Claude (multi-account)**, **Antigravity / AGY (multi-directory / multi-account)**, and **Cursor** — inspired by [OpenUsage](https://github.com/robinebers/openusage).
 
 No 5-hour / weekly quota polling. No OAuth token refresh. No background menu bar daemon. No Electron/WebView overhead.
+
+## Screenshots
+
+### Overview Dashboard
+Total 2×2 KPI summary, 31-day activity strip, interactive consumption curves, and token composition across all enabled local sources.
+
+<p align="center">
+  <img src="docs/assets/screenshot-overview.png" alt="LocalUsage Overview Dashboard" width="100%" />
+</p>
+
+### Account Detail, Floating Hover Tooltip & Model Breakdown
+Per-account consumption curve (Bars + Curve / Daily / Cumulative / Bars) with zero-jitter floating hover tooltips, scroll-safe chart tracking, token breakdown bar, and per-model cost table.
+
+<p align="center">
+  <img src="docs/assets/screenshot-detail.png" alt="LocalUsage Account Detail and Floating Tooltip" width="100%" />
+</p>
+
+### Multi-Account Directories, Cursor CSV & Pricing Sync
+Auto-discovered local directories, custom directory additions, offline Cursor CSV import, on-demand pricing catalog updates, and local custom model pricing overrides.
+
+<p align="center">
+  <img src="docs/assets/screenshot-settings.png" alt="LocalUsage Settings and Multi-Account Management" width="100%" />
+</p>
+
+## Offline-First Architecture
+
+<p align="center">
+  <img src="docs/assets/feature-offline.jpg" alt="LocalUsage 100% Offline-First Architecture" width="100%" />
+</p>
 
 ## Features
 
@@ -21,7 +54,7 @@ No 5-hour / weekly quota polling. No OAuth token refresh. No background menu bar
   - Reads `~/.cursor/projects/*/agent-transcripts/**/*.jsonl` (estimated tokens + sessions), `~/.cursor/ai-tracking/ai-code-tracking.db` (exact model distribution, request counts, commit AI %), and indexed `ItemTable` daily accepted lines from `state.vscdb` (never full-scans `cursorDiskKV`).
   - Optional one-click local import of Cursor Dashboard exported Usage Events CSV (zero network, deduplicated merge).
 - **Native macOS Desktop Dashboard**:
-  - Standard macOS desktop window (Dock + Cmd+Tab, no menu bar clutter) with 2×2 KPI cards, interactive Swift Charts **Consumption Curves** (Daily curve, Cumulative burn curve, Bars + Curve overlay, Multi-account comparison curves with hover tooltips), Token Composition bar, and per-model breakdown table.
+  - Standard macOS desktop window (Dock + Cmd+Tab, no menu bar clutter) with 2×2 KPI cards, interactive Swift Charts **Consumption Curves** (Daily curve, Cumulative burn curve, Bars + Curve overlay, Multi-account comparison curves with zero-jitter floating tooltips and smooth passive hover scrolling), Token Composition bar, and per-model breakdown table.
 
 ## Requirements
 
