@@ -10,26 +10,35 @@
 
 一款轻量级、**离线优先**的原生 macOS SwiftUI 桌面应用，用于统计本机 **Claude（多账号）**、**Antigravity / AGY（多目录 / 多账号）** 与 **Cursor** 的 AI 用量与预估费用 —— 灵感来自 [OpenUsage](https://github.com/robinebers/openusage)。
 
-不轮询 5 小时 / 周额度、不刷新 OAuth Token、不常驻菜单栏后台进程、无 Electron / WebView 内存开销。
+不轮询 5 小时 / 周额度、不刷新 OAuth Token、无 Electron / WebView 内存开销，并可选配轻量级菜单栏面板。
 
 ## 界面截图
 
 ### 全部用量总览
-聚合全部已启用本地数据源的 2×2 核心指标卡片、近 31 天活动柱状条、交互式消耗曲线与 Token 构成。
+类 OpenUsage 风格的中性卡片布局，聚合全部已启用本地数据源的 2×2 核心指标卡片、近 31 天活动柱状条、胶囊分段筛选器、交互式消耗曲线与 Token 构成。
 
 <p align="center">
   <img src="docs/assets/zh/screenshot-overview.png" alt="LocalUsage 全部用量总览" width="100%" />
 </p>
 
 ### 单账号明细、悬浮 Tooltip 与按模型用量统计
-单账号消耗曲线（支持柱+曲线 / 每日曲线 / 累计曲线 / 柱状图），零抖动悬浮提示、滚动友好的被动悬停追踪、Token 构成条与按模型明细表。
+单账号消耗曲线（支持柱+曲线 / 每日曲线 / 累计曲线 / 柱状图），零抖动悬浮提示、滚动友好的被动悬停追踪、Token 构成条与支持排序及缓存写入列、占比条的按模型明细表。
 
 <p align="center">
   <img src="docs/assets/zh/screenshot-detail.png" alt="LocalUsage 单账号明细与悬浮提示" width="100%" />
 </p>
 
-### 中英文切换、多账号目录、Cursor CSV 与在线定价同步
-支持**中文 / English** 实时无重启切换、自动发现本机目录、自定义添加目录、Cursor 离线 CSV 导入、按需更新模型定价快照及自定义模型本地单价。
+### 菜单栏面板（概览 & 全部汇总）
+可选配的紧凑型 macOS 菜单栏弹窗，支持 **概览**（今日活跃数据源占比环）与 **全部汇总**（按平台分组的胶囊进度条卡片）双视图切换，并可一键刷新或打开桌面主仪表盘。
+
+<p align="center">
+  <img src="docs/assets/zh/screenshot-menubar-overview.png" alt="LocalUsage 菜单栏面板 — 概览" width="44%" valign="top" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/assets/zh/screenshot-menubar-sources.png" alt="LocalUsage 菜单栏面板 — 全部汇总" width="44%" valign="top" />
+</p>
+
+### 中英文切换、浅色 / 深色外观、多账号目录与本地缓存
+支持**中文 / English** 实时无重启切换、**跟随系统 / 浅色 / 深色**外观切换、菜单栏入口开关、自动发现与自定义本地目录、本地 SQLite 增量索引库、Cursor 离线 CSV 导入、按需更新模型定价快照及自定义模型本地单价。
 
 <p align="center">
   <img src="docs/assets/zh/screenshot-settings.png" alt="LocalUsage 设置与多账号目录管理" width="100%" />
@@ -58,8 +67,8 @@
 - **Cursor（离线统计 + 可选本地 CSV）**：
   - 读取 `~/.cursor/projects/*/agent-transcripts/**/*.jsonl`（估算 Token 与会话数）、`~/.cursor/ai-tracking/ai-code-tracking.db`（精确模型分布、请求数与 Commit AI 占比）以及 `state.vscdb` 中带索引的 `ItemTable` 每日采纳代码行数（绝不全表扫描 `cursorDiskKV`）。
   - 支持一键本地导入从 Cursor Dashboard 导出的 Usage Events CSV（零网络请求、自动去重合并）。
-- **原生 macOS 桌面仪表盘**：
-  - 标准 macOS 桌面窗口（Dock + Cmd+Tab，无菜单栏打扰），提供 2×2 KPI 卡片、交互式 Swift Charts **消耗曲线**（每日曲线、累计爬坡曲线、柱+曲线叠加、多账号对比曲线、零抖动悬浮提示与平滑滚轮体验）、Token 构成条与按模型明细表。
+- **原生 macOS 桌面仪表盘与可选菜单栏面板**：
+  - 标准 macOS 桌面窗口（Dock + Cmd+Tab）搭配可选的 OpenUsage 风格菜单栏弹窗（今日占比环概览与按平台分组卡片），支持浅色 / 深色 / 跟随系统外观、2×2 KPI 卡片、交互式 Swift Charts **消耗曲线**（每日曲线、累计爬坡曲线、柱+曲线叠加、多账号对比曲线、零抖动悬浮提示与平滑滚轮体验）、胶囊 Token 构成条与可排序的按模型明细表。
 
 ## 运行环境
 
