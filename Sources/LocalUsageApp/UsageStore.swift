@@ -171,6 +171,12 @@ final class UsageStore {
             ?? UsageAggregator.summarize(dailyByDate: snapshot.dailyByDate, windowDays: Self.sidebarWindowDays)
     }
 
+    /// Short text for the menu bar: today's cost when priced, otherwise today's tokens.
+    var menuBarTitle: String {
+        let s = sidebarOverview
+        return s.hasWindowCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens)
+    }
+
     private func recomputeDerived() {
         let enabledOrder = config.sources.filter(\.isEnabled).map(\.id)
         let byId = Dictionary(snapshots.map { ($0.source.id, $0) }, uniquingKeysWith: { _, last in last })

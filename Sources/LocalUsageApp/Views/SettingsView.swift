@@ -177,6 +177,15 @@ struct SettingsView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(BrandPalette.textPrimary)
                 }
+
+                Toggle(isOn: $store.config.showMenuBarExtra) {
+                    Text(t.showMenuBarLabel)
+                        .font(.system(size: 13))
+                        .foregroundStyle(BrandPalette.textPrimary)
+                }
+                .onChange(of: store.config.showMenuBarExtra) { _, _ in
+                    store.saveConfigOnly()
+                }
             }
         }
     }

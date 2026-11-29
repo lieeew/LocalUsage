@@ -1,14 +1,18 @@
 import AppKit
 import SwiftUI
 
+@MainActor
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
+    weak var store: UsageStore?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        // Keep running in the menu bar when the extra is enabled.
+        !(store?.config.showMenuBarExtra ?? false)
     }
 }
 
@@ -20,6 +24,7 @@ struct LocalUsageApp: App {
     var body: some Scene {
         Window("LocalUsage", id: "dashboard") {
             DashboardWindowView(store: store)
+                .onAppear { appDelegate.store = store }
         }
         .defaultSize(width: 1020, height: 700)
         .windowStyle(.titleBar)
@@ -31,5 +36,24 @@ struct LocalUsageApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
         }
+
+        MenuBarExtra(isInserted: Binding(
+            get: { store.config.showMenuBarExtra },
+            set: { newValue in
+                guard store.config.showMenuBarExtra != newValue else { return }
+                store.config.showMenuBarExtra = newValue
+                store.saveConfigOnly()
+            }
+        )) {
+            MenuBarPanelView(store: store)
+                .onAppear { appDelegate.store = store }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "chart.bar.xaxis")
+                Text(store.menuBarTitle)
+                    .monospacedDigit()
+            }
+        }
+        .menuBarExtraStyle(.window)
     }
 }

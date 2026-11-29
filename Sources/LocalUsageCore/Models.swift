@@ -401,24 +401,28 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var refreshIntervalSeconds: Int
     public var customRates: [CustomModelRate]
     public var language: AppLanguage
+    public var showMenuBarExtra: Bool
 
     enum CodingKeys: String, CodingKey {
         case sources
         case refreshIntervalSeconds
         case customRates
         case language
+        case showMenuBarExtra
     }
 
     public init(
         sources: [TrackedSource] = [],
         refreshIntervalSeconds: Int = 60,
         customRates: [CustomModelRate] = [],
-        language: AppLanguage = .systemDefault()
+        language: AppLanguage = .systemDefault(),
+        showMenuBarExtra: Bool = true
     ) {
         self.sources = sources
         self.refreshIntervalSeconds = refreshIntervalSeconds
         self.customRates = customRates
         self.language = language
+        self.showMenuBarExtra = showMenuBarExtra
     }
 
     public init(from decoder: Decoder) throws {
@@ -427,5 +431,6 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.refreshIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .refreshIntervalSeconds) ?? 60
         self.customRates = try container.decodeIfPresent([CustomModelRate].self, forKey: .customRates) ?? []
         self.language = (try? container.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? .systemDefault()
+        self.showMenuBarExtra = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarExtra) ?? true
     }
 }
