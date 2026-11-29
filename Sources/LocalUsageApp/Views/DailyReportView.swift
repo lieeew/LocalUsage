@@ -9,18 +9,24 @@ struct DailyReportView: View {
     @Bindable var store: UsageStore
 
     var body: some View {
-        ScrollView {
-            TearOffReport(
-                report: store.dailyReport,
-                language: store.language,
-                onReplay: { store.tearReplayToken += 1 }
-            )
-            // A new token rebuilds the view, putting the calendar sheet back on top.
-            .id(store.tearReplayToken)
-            .frame(maxWidth: 440)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 28)
-            .frame(maxWidth: .infinity)
+        ScrollViewReader { proxy in
+            ScrollView {
+                TearOffReport(
+                    report: store.dailyReport,
+                    language: store.language,
+                    onReplay: { store.tearReplayToken += 1 }
+                )
+                // A new token rebuilds the view, putting the calendar sheet back on top.
+                .id(store.tearReplayToken)
+                .frame(maxWidth: 440)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 28)
+                .frame(maxWidth: .infinity)
+            }
+            // "Tear again" sits at the bottom of the receipt; bring the fresh cover into view.
+            .onChange(of: store.tearReplayToken) { _, token in
+                proxy.scrollTo(token, anchor: .top)
+            }
         }
         .background(BrandPalette.windowBackground)
     }
@@ -100,6 +106,9 @@ private struct TearOffReport: View {
                     sheet.zIndex(1)
                 }
             }
+            // The hidden receipt must not make the page taller than the cover, or the
+            // scroll view can sit in an empty area below it. It still draws (peeks) while pulled.
+            .frame(height: isTorn ? nil : Self.sheetHeight, alignment: .top)
 
             if isGone {
                 Button(action: onReplay) {
