@@ -43,12 +43,14 @@ enum CurveDisplayMode: String, CaseIterable, Identifiable {
 
 enum DashboardNavItem: Hashable, Identifiable {
     case overview
+    case dailyReport
     case source(String)
     case settings
 
     var id: String {
         switch self {
         case .overview: return "overview"
+        case .dailyReport: return "dailyReport"
         case .source(let sid): return "source:\(sid)"
         case .settings: return "settings"
         }
@@ -94,6 +96,9 @@ final class UsageStore {
     private(set) var sidebarOverview: UsageSummaryMetrics = UsageAggregator.summarize(dailyByDate: [:])
     private(set) var multiSeries: [MultiSeriesPoint] = []
     private(set) var unpricedDiscoveredModels: [String] = []
+    private(set) var dailyReport: DailyReport = DailyReport.build(snapshots: [])
+    /// Bumped to reset the daily report's tear-off cover (e.g. when opened from a notification).
+    var tearReplayToken: Int = 0
     private var windowSummaries: [String: UsageSummaryMetrics] = [:]
     private var sidebarSummaries: [String: UsageSummaryMetrics] = [:]
 
@@ -109,6 +114,7 @@ final class UsageStore {
 
     private let cacheStore: UsageCacheStore
     private let scanners: [ProviderKind: any UsageScanning]
+    @ObservationIgnored weak var dailyReportScheduler: DailyReportScheduler?
     @ObservationIgnored private var refreshTimer: Timer?
     @ObservationIgnored private var pendingRefresh = false
     @ObservationIgnored private var noticeDismissTask: Task<Void, Never>?
@@ -201,6 +207,22 @@ final class UsageStore {
         windowSummaries = window
         sidebarSummaries = sidebar
         unpricedDiscoveredModels = Self.unpricedModels(in: enabled)
+        dailyReport = DailyReport.build(snapshots: enabled, now: now)
+    }
+
+    /// Re-scans and returns a fresh report; waits for any in-flight scan to finish first.
+    func refreshedDailyReport() async -> DailyReport {
+        await refreshAll()
+        while isScanning {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        dailyReport = DailyReport.build(snapshots: enabledSnapshots)
+        return dailyReport
+    }
+
+    func showDailyReport() {
+        selectedNav = .dailyReport
+        tearReplayToken += 1
     }
 
     private static func unpricedModels(in snapshots: [SourceUsageSnapshot]) -> [String] {
