@@ -50,7 +50,7 @@ bash scripts/build-app.sh --install --open
 python3 scripts/sync-pricing.py
 ```
 
-Pushing code changes to `main` (or pushing a `v*` tag) automatically runs tests and builds a `.dmg` via `.github/workflows/build-dmg.yml` (uploaded to Actions Artifacts and rolling `latest` Pre-release / tagged Release; daily pricing bot commits are skipped).
+Pushing code changes to `main` (or pushing a `v*` tag) automatically runs tests and builds a `.dmg` via `.github/workflows/build-dmg.yml` (uploaded to Actions Artifacts and rolling `latest` Release / tagged Release; daily pricing bot commits are skipped).
 
 > **Note for macOS Command Line Tools without Xcode.app**: `scripts/build-app.sh` automatically detects if `MacOSX26.5.sdk` should be used when CLT's `MacOSX27.0.sdk` omits `SwiftUIMacros`.
 

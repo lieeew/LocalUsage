@@ -99,7 +99,7 @@ jobs:
               --notes "$NOTES"
           fi
 
-      - name: Update rolling latest Pre-release on main
+      - name: Update rolling latest Release on main
         if: steps.version.outputs.is_tag == 'false' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -129,11 +129,12 @@ jobs:
             gh release edit "$TAG" \
               --title "LocalUsage Latest (${{ steps.version.outputs.short_sha }})" \
               --notes "$NOTES" \
-              --prerelease
+              --prerelease=false \
+              --latest
             gh release upload "$TAG" "$dmg_path" "$sha_path" --clobber
           else
             gh release create "$TAG" "$dmg_path" "$sha_path" \
               --title "LocalUsage Latest (${{ steps.version.outputs.short_sha }})" \
               --notes "$NOTES" \
-              --prerelease
+              --latest
           fi
