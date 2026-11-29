@@ -28,8 +28,10 @@ LocalUsage is a lightweight, offline-first native macOS SwiftUI desktop app (`ma
 
 ## Feature Completion Workflow
 
+- **Before writing any code**, run `git fetch origin main` and check whether `main` has new commits (e.g. `git log HEAD..origin/main --oneline`). If it does, update first (pull, or rebase your branch onto `origin/main`) before starting work.
 - After **every** completed feature or change, before reporting it done:
   1. Run `bash scripts/build-app.sh --install --open` to build, install, and launch the app locally.
-  2. `git commit` the change with a Conventional Commit subject (see the release policy above). Commit only — do not push unless explicitly asked.
+  2. Self-review the change with the `/thermo-nuclear-code-quality-review` skill (vendored at `.claude/skills/thermo-nuclear-code-quality-review/SKILL.md`; agents without skill support should read that file and follow it), and fix the issues it raises.
+  3. `git commit` the change with a Conventional Commit subject (see the release policy above). Commit only — do not push unless explicitly asked.
 - New features go on a dedicated branch (e.g. `feat/<topic>`), not directly on `main`.
 - Toolchain note: `scripts/build-app.sh` already auto-selects `MacOSX26.5.sdk` when only Command Line Tools are installed. Plain `swift build` / `swift test` do not, so if they fail with `plugin for module 'SwiftUIMacros' not found`, prefix them with `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`.
