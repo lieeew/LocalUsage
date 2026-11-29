@@ -61,9 +61,9 @@ struct AntigravityScannerTests {
         let dbURL = convDir.appendingPathComponent("conv1.db")
         var db: OpaquePointer?
         #expect(sqlite3_open(dbURL.path, &db) == SQLITE_OK)
-        defer { sqlite3_close(db) }
 
         let schema = """
+        PRAGMA journal_mode=WAL;
         CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
         CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);
         """
@@ -105,6 +105,9 @@ struct AntigravityScannerTests {
         insertBlob(table: "gen_metadata", col: "data", idx: 0, data: blobLegacy)
         insertBlob(table: "gen_metadata", col: "data", idx: 1, data: blobNew)
         insertBlob(table: "steps", col: "metadata", idx: 0, data: stepMeta)
+        // Close DB so WAL -shm is cleaned up, reproducing closed Antigravity conversation DBs.
+        sqlite3_close(db)
+        db = nil
 
         let scanner = AntigravityScanner()
         let source = TrackedSource(id: "agy:test", provider: .antigravity, displayName: "AGY Test", path: root.path)
