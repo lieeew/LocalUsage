@@ -180,6 +180,14 @@ struct L10n {
     var tableHeaderModel: String { t("Model", "模型") }
     var tableHeaderReqs: String { t("Reqs", "请求") }
     var unpricedBadge: String { t("Unpriced", "未定价") }
+    var tokenInput: String { t("Input", "输入") }
+    var tokenOutput: String { t("Output", "输出") }
+    var tokenCacheRead: String { t("Cache Read", "缓存读取") }
+    var tokenCacheWrite: String { t("Cache Write", "缓存写入") }
+    var tableHeaderCacheRead: String { t("Cache R", "缓存读") }
+    var tableHeaderCacheWrite: String { t("Cache W", "缓存写") }
+    var tableHeaderTotal: String { t("Total", "合计") }
+    var tableHeaderCost: String { t("Est. Cost", "估算费用") }
 
     // MARK: - Cursor Offline Panel
 

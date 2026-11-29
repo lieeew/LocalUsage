@@ -166,7 +166,9 @@ struct DashboardWindowView: View {
                     }
                 }
 
-                modelBreakdownCard(models: summary.modelBreakdown)
+                ModelBreakdownCard(models: summary.modelBreakdown) {
+                    store.selectedNav = .settings
+                }
             }
             .padding(22)
         }
@@ -224,7 +226,9 @@ struct DashboardWindowView: View {
                     cursorOfflinePanel(extras: extras)
                 }
 
-                modelBreakdownCard(models: summary.modelBreakdown)
+                ModelBreakdownCard(models: summary.modelBreakdown) {
+                    store.selectedNav = .settings
+                }
             }
             .padding(22)
         }
@@ -330,97 +334,6 @@ struct DashboardWindowView: View {
                     }
                 }
                 Spacer()
-            }
-        }
-        .padding(16)
-        .cardStyle(cornerRadius: 14)
-    }
-
-    private func modelBreakdownCard(models: [ModelUsageRecord]) -> some View {
-        let t = store.l10n
-        // Events without a decodable model name still count toward totals, but get no row of their own.
-        let models = models.filter { $0.model != AntigravityGenerationEvent.unknownModel }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(t.modelBreakdownTitle)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(BrandPalette.textPrimary)
-                Spacer()
-                if models.contains(where: { !$0.isPriced && $0.model != "cursor-estimated" }) {
-                    Button(t.configureUnpricedRates) {
-                        store.selectedNav = .settings
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color.orange)
-                }
-            }
-
-            if models.isEmpty {
-                Text(t.noModelsInRange)
-                    .font(.system(size: 12))
-                    .foregroundStyle(BrandPalette.labelMuted)
-                    .padding(.vertical, 8)
-            } else {
-                VStack(spacing: 0) {
-                    // Header row
-                    HStack {
-                        Text(t.tableHeaderModel).frame(maxWidth: .infinity, alignment: .leading)
-                        Text(t.tableHeaderReqs).frame(width: 56, alignment: .trailing)
-                        Text("Input").frame(width: 72, alignment: .trailing)
-                        Text("Output").frame(width: 72, alignment: .trailing)
-                        Text("Cache R").frame(width: 76, alignment: .trailing)
-                        Text("Total").frame(width: 78, alignment: .trailing)
-                        Text("Est. Cost").frame(width: 86, alignment: .trailing)
-                    }
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(BrandPalette.labelMuted)
-                    .padding(.bottom, 8)
-
-                    Divider().overlay(BrandPalette.ink(0.08))
-
-                    ForEach(models) { m in
-                        HStack {
-                            HStack(spacing: 6) {
-                                Text(m.model)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(BrandPalette.textPrimary)
-                                    .lineLimit(1)
-                                if !m.isPriced {
-                                    Text(t.unpricedBadge)
-                                        .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundStyle(.orange)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Color.orange.opacity(0.14), in: Capsule())
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            Text("\(m.requestCount)")
-                                .frame(width: 56, alignment: .trailing)
-                            Text(UsageFormat.compactTokens(m.tokens.input))
-                                .frame(width: 72, alignment: .trailing)
-                            Text(UsageFormat.compactTokens(m.tokens.output))
-                                .frame(width: 72, alignment: .trailing)
-                            Text(UsageFormat.compactTokens(m.tokens.cacheRead))
-                                .frame(width: 76, alignment: .trailing)
-                            Text(UsageFormat.compactTokens(m.tokens.total))
-                                .fontWeight(.semibold)
-                                .foregroundStyle(BrandPalette.textPrimary)
-                                .frame(width: 78, alignment: .trailing)
-                            Text(m.hasCost ? UsageFormat.cost(m.costUSD) : "—")
-                                .fontWeight(.semibold)
-                                .foregroundStyle(m.hasCost ? BrandPalette.overviewTeal : BrandPalette.labelMuted)
-                                .frame(width: 86, alignment: .trailing)
-                        }
-                        .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(BrandPalette.ink(0.84))
-                        .padding(.vertical, 7)
-
-                        Divider().overlay(BrandPalette.ink(0.05))
-                    }
-                }
             }
         }
         .padding(16)
