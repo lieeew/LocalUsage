@@ -146,10 +146,51 @@ public final class PricingCatalog: @unchecked Sendable {
     public let metadata: PricingCatalogMetadata
     public let fingerprint: String
 
+    /// Per-catalog memo of `resolve` results (including misses). Real usage only touches a handful of
+    /// distinct model names, while every usage event asks for a price, so this stays tiny.
+    private let resolveLock = NSLock()
+    private var resolveCache: [String: ModelRates?] = [:]
+
     public static let bundled: PricingCatalog = PricingCatalog(customRates: [], useLocalCache: false)
 
+    private struct EffectiveKey: Equatable {
+        let customRates: [CustomModelRate]
+        let snapshotStamp: FileStamp?
+        let supplementStamp: FileStamp?
+    }
+
+    private struct FileStamp: Equatable {
+        let size: Int
+        let mtime: Date
+    }
+
+    private static let effectiveLock = NSLock()
+    nonisolated(unsafe) private static var effectiveCache: (key: EffectiveKey, catalog: PricingCatalog)?
+
+    /// Returns the effective catalog, reusing the previous instance while custom rates and the
+    /// downloaded pricing cache files are unchanged (a sync or reset changes their stamps).
     public static func loadEffective(customRates: [CustomModelRate] = []) -> PricingCatalog {
-        PricingCatalog(customRates: customRates, useLocalCache: true)
+        let key = EffectiveKey(
+            customRates: customRates,
+            snapshotStamp: fileStamp(AccountConfigManager.cachedPricingSnapshotURL()),
+            supplementStamp: fileStamp(AccountConfigManager.cachedPricingSupplementURL())
+        )
+        effectiveLock.lock()
+        defer { effectiveLock.unlock() }
+        if let cached = effectiveCache, cached.key == key {
+            return cached.catalog
+        }
+        let catalog = PricingCatalog(customRates: customRates, useLocalCache: true)
+        effectiveCache = (key, catalog)
+        return catalog
+    }
+
+    private static func fileStamp(_ url: URL) -> FileStamp? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber,
+              let mtime = attrs[.modificationDate] as? Date
+        else { return nil }
+        return FileStamp(size: size.intValue, mtime: mtime)
     }
 
     public init(
@@ -328,6 +369,21 @@ public final class PricingCatalog: @unchecked Sendable {
     }
 
     public func resolve(_ model: String) -> ModelRates? {
+        resolveLock.lock()
+        if let cached = resolveCache[model] {
+            resolveLock.unlock()
+            return cached
+        }
+        resolveLock.unlock()
+
+        let rates = resolveUncached(model)
+        resolveLock.lock()
+        resolveCache[model] = .some(rates)
+        resolveLock.unlock()
+        return rates
+    }
+
+    private func resolveUncached(_ model: String) -> ModelRates? {
         let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 

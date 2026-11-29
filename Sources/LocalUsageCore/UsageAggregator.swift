@@ -58,11 +58,10 @@ public enum UsageAggregator {
         var combined: [String: DailyUsageRecord] = [:]
         for snap in snapshots {
             for (day, record) in snap.dailyByDate {
-                if var existing = combined[day] {
-                    existing.merge(record)
-                    combined[day] = existing
-                } else {
+                if combined[day] == nil {
                     combined[day] = record
+                } else {
+                    combined[day]!.merge(record)
                 }
             }
         }
@@ -115,11 +114,10 @@ public enum UsageAggregator {
 
             if let models = rec?.models {
                 for (name, usage) in models {
-                    if var existing = modelTotals[name] {
-                        existing.add(usage)
-                        modelTotals[name] = existing
-                    } else {
+                    if modelTotals[name] == nil {
                         modelTotals[name] = usage
+                    } else {
+                        modelTotals[name]!.add(usage)
                     }
                 }
             }

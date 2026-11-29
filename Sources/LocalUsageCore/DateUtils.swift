@@ -1,5 +1,32 @@
 import Foundation
 
+/// Memoizes the local day key of the most recently seen day, so aggregating time-ordered
+/// events only pays for calendar math once per day instead of once per event.
+public struct DayKeyCache {
+    private let calendar: Calendar
+    private var dayStart: Date = .distantFuture
+    private var nextDayStart: Date = .distantPast
+    private var key: String = ""
+
+    public init(calendar: Calendar = .current) {
+        self.calendar = calendar
+    }
+
+    public mutating func key(for date: Date) -> String {
+        if date >= dayStart && date < nextDayStart {
+            return key
+        }
+        let start = calendar.startOfDay(for: date)
+        guard let next = calendar.date(byAdding: .day, value: 1, to: start) else {
+            return DateUtils.localDayKey(from: date, calendar: calendar)
+        }
+        dayStart = start
+        nextDayStart = next
+        key = DateUtils.localDayKey(from: start, calendar: calendar)
+        return key
+    }
+}
+
 public enum DateUtils {
     private static let calendarLock = NSLock()
 

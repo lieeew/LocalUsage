@@ -644,12 +644,13 @@ public final class ClaudeScanner: @unchecked Sendable {
         pricing: PricingCatalog
     ) -> [String: DailyUsageRecord] {
         var byDate: [String: DailyUsageRecord] = [:]
+        var dayKeys = DayKeyCache()
 
         for entry in entries {
             guard entry.timestamp >= since else { continue }
             guard entry.tokens.total > 0 else { continue }
 
-            let dayKey = DateUtils.localDayKey(from: entry.timestamp)
+            let dayKey = dayKeys.key(for: entry.timestamp)
             let modelName = entry.model?.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalizedModel = (modelName?.isEmpty == false) ? modelName! : "unattributed"
 
@@ -662,26 +663,8 @@ public final class ClaudeScanner: @unchecked Sendable {
                 resolvedCost = nil
             }
 
-            var record = byDate[dayKey] ?? DailyUsageRecord(date: dayKey)
-            record.tokens.add(entry.tokens)
-            record.requestCount += 1
-            if let cost = resolvedCost {
-                record.costUSD += cost
-                record.hasCost = true
-            } else {
-                record.hasUnpricedModels = true
-            }
-
-            var modelRec = record.models[normalizedModel] ?? ModelUsageRecord(model: normalizedModel)
-            modelRec.tokens.add(entry.tokens)
-            modelRec.requestCount += 1
-            if let cost = resolvedCost {
-                modelRec.costUSD += cost
-                modelRec.hasCost = true
-                modelRec.isPriced = true
-            }
-            record.models[normalizedModel] = modelRec
-            byDate[dayKey] = record
+            byDate[dayKey, default: DailyUsageRecord(date: dayKey)]
+                .record(model: normalizedModel, tokens: entry.tokens, cost: resolvedCost)
         }
 
         return byDate

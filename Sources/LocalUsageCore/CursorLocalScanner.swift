@@ -399,44 +399,15 @@ public final class CursorLocalScanner: @unchecked Sendable {
                 ? nil
                 : pricing.estimatedCostDollars(model: modelName, tokens: tokens)
 
-            var record = byDate[dayKey] ?? DailyUsageRecord(date: dayKey)
-            record.tokens.add(tokens)
-            record.requestCount += 1
-            if let estCost {
-                record.costUSD += estCost
-                record.hasCost = true
-            } else {
-                record.hasUnpricedModels = true
-            }
-
-            var modelRec = record.models[modelName] ?? ModelUsageRecord(model: modelName)
-            modelRec.tokens.add(tokens)
-            modelRec.requestCount += 1
-            if let estCost {
-                modelRec.costUSD += estCost
-                modelRec.hasCost = true
-                modelRec.isPriced = true
-            }
-            record.models[modelName] = modelRec
-            byDate[dayKey] = record
+            byDate[dayKey, default: DailyUsageRecord(date: dayKey)]
+                .record(model: modelName, tokens: tokens, cost: estCost)
         }
 
         for (dayKey, modelCounts) in modelRequestsByDay {
-            var record = byDate[dayKey] ?? DailyUsageRecord(date: dayKey)
+            var record = byDate.removeValue(forKey: dayKey) ?? DailyUsageRecord(date: dayKey)
             for (modelName, reqCount) in modelCounts {
-                if var existing = record.models[modelName] {
-                    existing.requestCount = max(existing.requestCount, reqCount)
-                    record.models[modelName] = existing
-                } else {
-                    record.models[modelName] = ModelUsageRecord(
-                        model: modelName,
-                        tokens: .zero,
-                        costUSD: 0,
-                        hasCost: false,
-                        isPriced: false,
-                        requestCount: reqCount
-                    )
-                }
+                let current = record.models[modelName]?.requestCount ?? 0
+                record.models[modelName, default: ModelUsageRecord(model: modelName)].requestCount = max(current, reqCount)
             }
             byDate[dayKey] = record
         }
@@ -509,45 +480,16 @@ public final class CursorLocalScanner: @unchecked Sendable {
                 ? nil
                 : pricing.estimatedCostDollars(model: modelName, tokens: tokens)
 
-            var record = byDate[dayKey] ?? DailyUsageRecord(date: dayKey)
-            record.tokens.add(tokens)
-            record.requestCount += 1
-            if let estCost {
-                record.costUSD += estCost
-                record.hasCost = true
-            } else {
-                record.hasUnpricedModels = true
-            }
-
-            var modelRec = record.models[modelName] ?? ModelUsageRecord(model: modelName)
-            modelRec.tokens.add(tokens)
-            modelRec.requestCount += 1
-            if let estCost {
-                modelRec.costUSD += estCost
-                modelRec.hasCost = true
-                modelRec.isPriced = true
-            }
-            record.models[modelName] = modelRec
-            byDate[dayKey] = record
+            byDate[dayKey, default: DailyUsageRecord(date: dayKey)]
+                .record(model: modelName, tokens: tokens, cost: estCost)
         }
 
         // Fold exact model request counts from ai-code-tracking.db so model breakdown reflects tracked AI edits even without transcripts.
         for (dayKey, modelCounts) in modelRequestsByDay {
-            var record = byDate[dayKey] ?? DailyUsageRecord(date: dayKey)
+            var record = byDate.removeValue(forKey: dayKey) ?? DailyUsageRecord(date: dayKey)
             for (modelName, reqCount) in modelCounts {
-                if var existing = record.models[modelName] {
-                    existing.requestCount = max(existing.requestCount, reqCount)
-                    record.models[modelName] = existing
-                } else {
-                    record.models[modelName] = ModelUsageRecord(
-                        model: modelName,
-                        tokens: .zero,
-                        costUSD: 0,
-                        hasCost: false,
-                        isPriced: false,
-                        requestCount: reqCount
-                    )
-                }
+                let current = record.models[modelName]?.requestCount ?? 0
+                record.models[modelName, default: ModelUsageRecord(model: modelName)].requestCount = max(current, reqCount)
             }
             byDate[dayKey] = record
         }
