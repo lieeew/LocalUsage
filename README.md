@@ -1,6 +1,10 @@
 # LocalUsage
 
 <p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
   <img src="docs/assets/hero-banner.jpg" alt="LocalUsage — Offline-First Native macOS AI Usage Tracker" width="100%" />
 </p>
 
@@ -24,8 +28,8 @@ Per-account consumption curve (Bars + Curve / Daily / Cumulative / Bars) with ze
   <img src="docs/assets/screenshot-detail.png" alt="LocalUsage Account Detail and Floating Tooltip" width="100%" />
 </p>
 
-### Multi-Account Directories, Cursor CSV & Pricing Sync
-Auto-discovered local directories, custom directory additions, offline Cursor CSV import, on-demand pricing catalog updates, and local custom model pricing overrides.
+### Language, Multi-Account Directories, Cursor CSV & Pricing Sync
+Live **English / 中文** UI language switching, auto-discovered local directories, custom directory additions, offline Cursor CSV import, on-demand pricing catalog updates, and local custom model pricing overrides.
 
 <p align="center">
   <img src="docs/assets/screenshot-settings.png" alt="LocalUsage Settings and Multi-Account Management" width="100%" />
@@ -40,9 +44,10 @@ Auto-discovered local directories, custom directory additions, offline Cursor CS
 ## Features
 
 - **Offline-First Local Scanning**: Pure read-only scanning of local JSONL logs and SQLite databases using system `libsqlite3` + SwiftUI + Swift Charts. Zero third-party dependencies, zero background network calls.
+- **Bilingual UI (English / 中文)**: Automatically matches your macOS system language on first launch and supports instant zero-restart switching between **English** and **中文** in Settings.
 - **Automated & On-Demand Model Pricing Updates**:
   - Daily GitHub Actions workflow (`.github/workflows/sync-pricing.yml`) aggregates fresh model pricing from **LiteLLM** and **models.dev** into `pricing_litellm_snapshot.json`.
-  - Optional one-click **"立即更新定价"** button in Settings fetches the latest snapshot to local cache on demand (strictly offline unless clicked), with local custom price overrides always taking precedence.
+  - Optional one-click **"Update Pricing"** button in Settings fetches the latest snapshot to local cache on demand (strictly offline unless clicked), with local custom price overrides always taking precedence.
 - **Claude (Multi-Account)**:
   - Auto-discovers `~/.claude`, `~/.claude-*` (e.g. `~/.claude-work`), and `~/.config/claude`.
   - Exact token breakdown (`input`, `output`, `cache_read`, `cache_write 5m/1h`), streaming chunk deduplication, `advisor_message` attribution, and per-account isolation.
