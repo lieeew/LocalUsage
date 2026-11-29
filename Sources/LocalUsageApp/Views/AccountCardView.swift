@@ -42,8 +42,8 @@ struct AccountCardView: View {
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color(red: 0.14, green: 0.13, blue: 0.12).opacity(0.92),
-                            Color(red: 0.10, green: 0.095, blue: 0.09).opacity(0.95)
+                            BrandPalette.cardGradientTop,
+                            BrandPalette.cardGradientBottom
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -59,24 +59,16 @@ struct AccountCardView: View {
 
     private var headerRow: some View {
         HStack(spacing: 8) {
-            if let provider {
-                Image(systemName: BrandPalette.symbol(for: provider))
-                    .font(.system(size: compact ? 12 : 14, weight: .semibold))
-                    .foregroundStyle(accentColor)
-                    .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
-                    .background(accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            } else {
-                Image(systemName: "chart.bar.xaxis")
-                    .font(.system(size: compact ? 12 : 14, weight: .semibold))
-                    .foregroundStyle(accentColor)
-                    .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
-                    .background(accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            }
+            Image(systemName: provider.map(BrandPalette.symbol(for:)) ?? "chart.bar.xaxis")
+                .font(.system(size: compact ? 12 : 14, weight: .semibold))
+                .foregroundStyle(accentColor)
+                .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
+                .background(accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.system(size: compact ? 13 : 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                     .lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
@@ -91,10 +83,10 @@ struct AccountCardView: View {
             if let accuracyBadge {
                 Text(accuracyBadge)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.72))
+                    .foregroundStyle(BrandPalette.ink(0.72))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Color.white.opacity(0.08), in: Capsule())
+                    .background(BrandPalette.ink(0.08), in: Capsule())
             }
 
             Button {
@@ -104,9 +96,9 @@ struct AccountCardView: View {
             } label: {
                 Image(systemName: showCurve ? "chart.bar.fill" : "chart.xyaxis.line")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.75))
+                    .foregroundStyle(BrandPalette.ink(0.75))
                     .frame(width: 24, height: 22)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .background(BrandPalette.ink(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
             .help(showCurve ? t.switchToBarChart : t.switchToCurve)
@@ -169,7 +161,7 @@ struct AccountCardView: View {
             Text(value)
                 .font(.system(size: compact ? 19 : 24, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(.white)
+                .foregroundStyle(BrandPalette.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
@@ -231,7 +223,7 @@ struct AccountCardView: View {
 
             if let hp = hoveredPoint {
                 RuleMark(x: .value("Selected", hp.dayDate, unit: .day))
-                    .foregroundStyle(Color.white.opacity(0.32))
+                    .foregroundStyle(BrandPalette.ink(0.32))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
 
                 if showCurve {
@@ -241,7 +233,7 @@ struct AccountCardView: View {
                         y: .value("Usage", yVal)
                     )
                     .symbolSize(38)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                 }
             }
         }
@@ -273,7 +265,7 @@ struct AccountCardView: View {
             HStack(spacing: 6) {
                 Text(compact ? DateUtils.shortMonthDay(fromDayKey: hp.date) : hp.date)
                     .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                     .lineLimit(1)
                 if hp.hasCost {
                     Text(UsageFormat.cost(hp.costUSD))
@@ -292,11 +284,11 @@ struct AccountCardView: View {
             .fixedSize(horizontal: true, vertical: true)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color(red: 0.15, green: 0.145, blue: 0.14).opacity(0.96))
+                    .fill(BrandPalette.tooltipFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                    .strokeBorder(BrandPalette.ink(0.16), lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.42), radius: 8, x: 0, y: 3)
             .position(x: clampedX, y: -13)

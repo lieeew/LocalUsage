@@ -12,7 +12,7 @@ struct DashboardWindowView: View {
         } detail: {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(red: 0.085, green: 0.082, blue: 0.078))
+                .background(BrandPalette.windowBackground)
         }
         .preferredColorScheme(.dark)
         .environment(\.appLanguage, store.language)
@@ -145,7 +145,7 @@ struct DashboardWindowView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(t.accountsAndDirectoriesHeading)
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(BrandPalette.textPrimary)
 
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14)], spacing: 14) {
                             ForEach(Array(store.enabledSnapshots.enumerated()), id: \.element.id) { idx, snap in
@@ -238,7 +238,7 @@ struct DashboardWindowView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                 Text(subtitle)
                     .font(.system(size: 11.5))
                     .foregroundStyle(BrandPalette.labelMuted)
@@ -285,17 +285,17 @@ struct DashboardWindowView: View {
         let tb = summary.windowTokenBreakdown
         let total = max(1, tb.total)
         let segments: [(String, Int64, Color)] = [
-            ("Input", tb.input, Color(red: 0.30, green: 0.72, blue: 0.90)),
-            ("Output", tb.output, Color(red: 0.92, green: 0.54, blue: 0.36)),
-            ("Cache Read", tb.cacheRead, Color(red: 0.44, green: 0.82, blue: 0.60)),
-            ("Cache Write", tb.cacheWrite, Color(red: 0.72, green: 0.56, blue: 0.94))
+            ("Input", tb.input, BrandPalette.tokenInput),
+            ("Output", tb.output, BrandPalette.tokenOutput),
+            ("Cache Read", tb.cacheRead, BrandPalette.tokenCacheRead),
+            ("Cache Write", tb.cacheWrite, BrandPalette.tokenCacheWrite)
         ]
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(t.tokenCompositionTitle(days: summary.windowDays))
                     .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                 Spacer()
                 Text(t.totalRequestsSessions(UsageFormat.exactInt(Int64(summary.windowRequestCount))))
                     .font(.system(size: 11).monospacedDigit())
@@ -315,7 +315,7 @@ struct DashboardWindowView: View {
                 }
             }
             .frame(height: 10)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+            .background(BrandPalette.ink(0.06), in: RoundedRectangle(cornerRadius: 4))
 
             HStack(spacing: 18) {
                 ForEach(segments, id: \.0) { seg in
@@ -326,21 +326,14 @@ struct DashboardWindowView: View {
                             .foregroundStyle(BrandPalette.labelMuted)
                         Text(UsageFormat.compactTokens(seg.1))
                             .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(BrandPalette.textPrimary)
                     }
                 }
                 Spacer()
             }
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(red: 0.12, green: 0.115, blue: 0.11).opacity(0.95))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
-        )
+        .cardStyle(cornerRadius: 14)
     }
 
     private func modelBreakdownCard(models: [ModelUsageRecord]) -> some View {
@@ -351,7 +344,7 @@ struct DashboardWindowView: View {
             HStack {
                 Text(t.modelBreakdownTitle)
                     .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                 Spacer()
                 if models.contains(where: { !$0.isPriced && $0.model != "cursor-estimated" }) {
                     Button(t.configureUnpricedRates) {
@@ -384,14 +377,14 @@ struct DashboardWindowView: View {
                     .foregroundStyle(BrandPalette.labelMuted)
                     .padding(.bottom, 8)
 
-                    Divider().overlay(Color.white.opacity(0.08))
+                    Divider().overlay(BrandPalette.ink(0.08))
 
                     ForEach(models) { m in
                         HStack {
                             HStack(spacing: 6) {
                                 Text(m.model)
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(BrandPalette.textPrimary)
                                     .lineLimit(1)
                                 if !m.isPriced {
                                     Text(t.unpricedBadge)
@@ -414,7 +407,7 @@ struct DashboardWindowView: View {
                                 .frame(width: 76, alignment: .trailing)
                             Text(UsageFormat.compactTokens(m.tokens.total))
                                 .fontWeight(.semibold)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(BrandPalette.textPrimary)
                                 .frame(width: 78, alignment: .trailing)
                             Text(m.hasCost ? UsageFormat.cost(m.costUSD) : "—")
                                 .fontWeight(.semibold)
@@ -422,23 +415,16 @@ struct DashboardWindowView: View {
                                 .frame(width: 86, alignment: .trailing)
                         }
                         .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(Color.white.opacity(0.84))
+                        .foregroundStyle(BrandPalette.ink(0.84))
                         .padding(.vertical, 7)
 
-                        Divider().overlay(Color.white.opacity(0.05))
+                        Divider().overlay(BrandPalette.ink(0.05))
                     }
                 }
             }
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(red: 0.12, green: 0.115, blue: 0.11).opacity(0.95))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
-        )
+        .cardStyle(cornerRadius: 14)
     }
 
     private func cursorOfflinePanel(extras: CursorOfflineExtras) -> some View {
@@ -449,7 +435,7 @@ struct DashboardWindowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.cursorPanelTitle)
                         .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(BrandPalette.textPrimary)
                     Text(t.cursorPanelSubtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(BrandPalette.labelMuted)
@@ -482,7 +468,7 @@ struct DashboardWindowView: View {
                     Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
                     Text(t.cursorImportedCSVBanner(rows: extras.importedCSVRowCount, range: extras.importedCSVDateRange ?? ""))
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(BrandPalette.ink(0.85))
                     Spacer()
                     Button(t.clearCSVButton, role: .destructive) {
                         store.clearCursorCSVCache()
@@ -514,14 +500,7 @@ struct DashboardWindowView: View {
             }
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(red: 0.12, green: 0.115, blue: 0.11).opacity(0.95))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
-        )
+        .cardStyle(cornerRadius: 14)
     }
 
     private func statMiniBox(title: String, value: String) -> some View {
@@ -531,12 +510,12 @@ struct DashboardWindowView: View {
                 .foregroundStyle(BrandPalette.labelMuted)
             Text(value)
                 .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.white)
+                .foregroundStyle(BrandPalette.textPrimary)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(BrandPalette.ink(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func abbreviatePath(_ path: String) -> String {

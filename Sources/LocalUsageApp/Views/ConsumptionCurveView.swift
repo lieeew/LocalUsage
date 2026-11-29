@@ -65,14 +65,7 @@ struct ConsumptionCurveView: View {
                 .frame(height: 258)
         }
         .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(red: 0.12, green: 0.115, blue: 0.11).opacity(0.95))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
-        )
+        .cardStyle(cornerRadius: 16)
         .onChange(of: mode) { _, _ in hoverAnchor = nil }
         .onChange(of: metric) { _, _ in hoverAnchor = nil }
         .onChange(of: compareByAccount) { _, _ in hoverAnchor = nil }
@@ -99,7 +92,7 @@ struct ConsumptionCurveView: View {
             HStack(spacing: 8) {
                 Text(t.consumptionCurveTitle)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                 if metric == .cost && !summary.hasWindowCost && !compareByAccount {
                     Text(t.unpricedShowingTokens)
                         .font(.system(size: 10, weight: .medium))
@@ -123,7 +116,7 @@ struct ConsumptionCurveView: View {
                 Toggle(t.compareByAccount, isOn: $compareByAccount)
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(BrandPalette.ink(0.85))
                     .fixedSize()
             }
 
@@ -169,14 +162,14 @@ struct ConsumptionCurveView: View {
                         Text(item.name)
                             .font(.system(size: 11, weight: .medium))
                     }
-                    .foregroundStyle(isHidden ? Color.white.opacity(0.35) : .white)
+                    .foregroundStyle(isHidden ? BrandPalette.ink(0.35) : BrandPalette.textPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(
-                        Capsule().fill(isHidden ? Color.white.opacity(0.04) : item.color.opacity(0.18))
+                        Capsule().fill(isHidden ? BrandPalette.ink(0.04) : item.color.opacity(0.18))
                     )
                     .overlay(
-                        Capsule().strokeBorder(isHidden ? Color.white.opacity(0.08) : item.color.opacity(0.45), lineWidth: 1)
+                        Capsule().strokeBorder(isHidden ? BrandPalette.ink(0.08) : item.color.opacity(0.45), lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
@@ -268,7 +261,7 @@ struct ConsumptionCurveView: View {
             HStack(spacing: 6) {
                 Label(hp.date, systemImage: "calendar")
                     .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 if hp.hasCost {
@@ -287,7 +280,7 @@ struct ConsumptionCurveView: View {
             HStack(spacing: 8) {
                 Text("Tokens \(UsageFormat.compactTokens(hp.tokens))")
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(BrandPalette.ink(0.9))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if mode == .cumulativeCurve {
@@ -314,11 +307,11 @@ struct ConsumptionCurveView: View {
         .frame(width: width, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(red: 0.15, green: 0.145, blue: 0.14).opacity(0.96))
+                .fill(BrandPalette.tooltipFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                .strokeBorder(BrandPalette.ink(0.16), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.45), radius: 12, x: 0, y: 5)
     }
@@ -362,7 +355,7 @@ struct ConsumptionCurveView: View {
             HStack(spacing: 6) {
                 Label(hp.date, systemImage: "calendar")
                     .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 Text(totalText)
@@ -383,12 +376,12 @@ struct ConsumptionCurveView: View {
                             .frame(width: 6.5, height: 6.5)
                         Text(row.name)
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.88))
+                            .foregroundStyle(BrandPalette.ink(0.88))
                             .lineLimit(1)
                         Spacer(minLength: 6)
                         Text(row.valueText)
                             .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(BrandPalette.textPrimary)
                             .lineLimit(1)
                     }
                 }
@@ -399,11 +392,11 @@ struct ConsumptionCurveView: View {
         .frame(width: width, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(red: 0.15, green: 0.145, blue: 0.14).opacity(0.96))
+                .fill(BrandPalette.tooltipFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                .strokeBorder(BrandPalette.ink(0.16), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.45), radius: 12, x: 0, y: 5)
     }
@@ -487,7 +480,7 @@ struct ConsumptionCurveView: View {
 
             if let hp = hoveredDailyPoint {
                 RuleMark(x: .value("Selected", hp.dayDate, unit: .day))
-                    .foregroundStyle(Color.white.opacity(0.32))
+                    .foregroundStyle(BrandPalette.ink(0.32))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
 
                 if mode != .barsOnly {
@@ -496,7 +489,7 @@ struct ConsumptionCurveView: View {
                         y: .value("Value", value(for: hp))
                     )
                     .symbolSize(64)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BrandPalette.textPrimary)
                 }
             }
         }
@@ -504,7 +497,7 @@ struct ConsumptionCurveView: View {
         .chartYAxis {
             AxisMarks(position: .leading) { val in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                    .foregroundStyle(Color.white.opacity(0.08))
+                    .foregroundStyle(BrandPalette.ink(0.08))
                 AxisValueLabel {
                     if let d = val.as(Double.self) {
                         Text(formatYAxis(d))
@@ -517,7 +510,7 @@ struct ConsumptionCurveView: View {
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 7)) { _ in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                    .foregroundStyle(Color.white.opacity(0.05))
+                    .foregroundStyle(BrandPalette.ink(0.05))
                 AxisValueLabel(format: .dateTime.month(.defaultDigits).day(.defaultDigits))
                     .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(BrandPalette.labelMuted)
@@ -572,7 +565,7 @@ struct ConsumptionCurveView: View {
 
             if let hp = hoveredDailyPoint {
                 RuleMark(x: .value("Selected", hp.dayDate, unit: .day))
-                    .foregroundStyle(Color.white.opacity(0.32))
+                    .foregroundStyle(BrandPalette.ink(0.32))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
         }
@@ -584,7 +577,7 @@ struct ConsumptionCurveView: View {
         .chartYAxis {
             AxisMarks(position: .leading) { val in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                    .foregroundStyle(Color.white.opacity(0.08))
+                    .foregroundStyle(BrandPalette.ink(0.08))
                 AxisValueLabel {
                     if let d = val.as(Double.self) {
                         Text(formatYAxis(d))
@@ -597,7 +590,7 @@ struct ConsumptionCurveView: View {
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 7)) { _ in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                    .foregroundStyle(Color.white.opacity(0.05))
+                    .foregroundStyle(BrandPalette.ink(0.05))
                 AxisValueLabel(format: .dateTime.month(.defaultDigits).day(.defaultDigits))
                     .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(BrandPalette.labelMuted)
