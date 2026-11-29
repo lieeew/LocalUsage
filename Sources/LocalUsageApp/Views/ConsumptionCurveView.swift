@@ -120,23 +120,23 @@ struct ConsumptionCurveView: View {
                     .fixedSize()
             }
 
-            Picker(t.chartModeLabel, selection: $mode) {
-                ForEach(CurveDisplayMode.allCases) { m in
-                    Text(m.label(in: language)).tag(m)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
+            PillSegmentedControl(
+                selection: $mode,
+                options: CurveDisplayMode.allCases.map { ($0, $0.label(in: language)) },
+                fontSize: 11.5,
+                height: 26
+            )
             .fixedSize()
+            .help(t.chartModeLabel)
 
-            Picker(t.chartMetricLabel, selection: $metric) {
-                ForEach(ChartMetric.allCases) { item in
-                    Text(item.label(in: language)).tag(item)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
+            PillSegmentedControl(
+                selection: $metric,
+                options: ChartMetric.allCases.map { ($0, $0.label(in: language)) },
+                fontSize: 11.5,
+                height: 26
+            )
             .fixedSize()
+            .help(t.chartMetricLabel)
         }
     }
 

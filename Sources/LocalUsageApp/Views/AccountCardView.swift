@@ -37,23 +37,7 @@ struct AccountCardView: View {
             miniChartArea
         }
         .padding(compact ? 14 : 18)
-        .background(
-            RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            BrandPalette.cardGradientTop,
-                            BrandPalette.cardGradientBottom
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous)
-                .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
-        )
+        .cardStyle(cornerRadius: compact ? 12 : 14)
         .optionalTapGesture(onSelect)
     }
 
@@ -61,9 +45,9 @@ struct AccountCardView: View {
         HStack(spacing: 8) {
             Image(systemName: provider.map(BrandPalette.symbol(for:)) ?? "chart.bar.xaxis")
                 .font(.system(size: compact ? 12 : 14, weight: .semibold))
-                .foregroundStyle(accentColor)
+                .foregroundStyle(BrandPalette.ink(0.75))
                 .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
-                .background(accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(BrandPalette.ink(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
@@ -81,12 +65,7 @@ struct AccountCardView: View {
             Spacer(minLength: 4)
 
             if let accuracyBadge {
-                Text(accuracyBadge)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(BrandPalette.ink(0.72))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(BrandPalette.ink(0.08), in: Capsule())
+                BadgeChip(text: accuracyBadge)
             }
 
             Button {
@@ -97,8 +76,8 @@ struct AccountCardView: View {
                 Image(systemName: showCurve ? "chart.bar.fill" : "chart.xyaxis.line")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(BrandPalette.ink(0.75))
-                    .frame(width: 24, height: 22)
-                    .background(BrandPalette.ink(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .frame(width: 24, height: 24)
+                    .background(BrandPalette.ink(0.08), in: Circle())
             }
             .buttonStyle(.plain)
             .help(showCurve ? t.switchToBarChart : t.switchToCurve)

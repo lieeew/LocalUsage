@@ -76,14 +76,19 @@ enum BrandPalette {
     static let cursorAccent = Color(red: 0.58, green: 0.48, blue: 0.95)
 
     // Surfaces & text adapt to light / dark appearance; brand accents stay fixed.
-    static let windowBackground = dynamic(light: NSColor(white: 0.955, alpha: 1), dark: NSColor(red: 0.085, green: 0.082, blue: 0.078, alpha: 1))
-    static let cardFill = dynamic(light: NSColor(white: 1.0, alpha: 1), dark: NSColor(red: 0.12, green: 0.115, blue: 0.11, alpha: 0.95))
-    static let cardGradientTop = dynamic(light: NSColor(white: 1.0, alpha: 1), dark: NSColor(red: 0.14, green: 0.13, blue: 0.12, alpha: 0.92))
-    static let cardGradientBottom = dynamic(light: NSColor(white: 0.98, alpha: 1), dark: NSColor(red: 0.10, green: 0.095, blue: 0.09, alpha: 0.95))
-    static let tooltipFill = dynamic(light: NSColor(white: 1.0, alpha: 0.98), dark: NSColor(red: 0.15, green: 0.145, blue: 0.14, alpha: 0.96))
-    static let textPrimary = dynamic(light: NSColor(white: 0.0, alpha: 0.86), dark: .white)
-    static let cardBorder = ink(0.09)
+    static let windowBackground = dynamic(light: NSColor(white: 0.965, alpha: 1), dark: NSColor(white: 0.115, alpha: 1))
+    static let cardFill = dynamic(light: NSColor(white: 1.0, alpha: 1), dark: NSColor(white: 0.155, alpha: 1))
+    static let cardGradientTop = cardFill
+    static let cardGradientBottom = cardFill
+    static let tooltipFill = dynamic(light: NSColor(white: 1.0, alpha: 0.98), dark: NSColor(white: 0.19, alpha: 0.97))
+    static let textPrimary = dynamic(light: NSColor(white: 0.0, alpha: 0.86), dark: NSColor(white: 1.0, alpha: 0.92))
+    static let cardBorder = ink(0.07)
     static let labelMuted = ink(0.55)
+    static let sectionLabel = ink(0.5)
+    /// Inner group containers (OpenUsage-style account cards, stat boxes).
+    static let groupFill = ink(0.04)
+    /// Uniform fill for usage bars and share rings.
+    static let usageBar = Color(red: 0.26, green: 0.54, blue: 0.96)
 
     static let tokenInput = Color(red: 0.30, green: 0.72, blue: 0.90)
     static let tokenOutput = Color(red: 0.92, green: 0.54, blue: 0.36)
@@ -133,7 +138,7 @@ enum BrandPalette {
 }
 
 struct CardStyle: ViewModifier {
-    var cornerRadius: CGFloat = 14
+    var cornerRadius: CGFloat = 12
 
     func body(content: Content) -> some View {
         content
@@ -149,7 +154,7 @@ struct CardStyle: ViewModifier {
 }
 
 extension View {
-    func cardStyle(cornerRadius: CGFloat = 14) -> some View {
+    func cardStyle(cornerRadius: CGFloat = 12) -> some View {
         modifier(CardStyle(cornerRadius: cornerRadius))
     }
 }

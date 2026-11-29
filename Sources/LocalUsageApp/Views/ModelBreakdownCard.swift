@@ -128,21 +128,11 @@ struct ModelBreakdownCard: View {
                         .foregroundStyle(BrandPalette.textPrimary)
                         .lineLimit(1)
                     if !m.isPriced {
-                        Text(t.unpricedBadge)
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
+                        BadgeChip(text: t.unpricedBadge, tint: .orange)
                     }
                 }
-                GeometryReader { geo in
-                    Capsule()
-                        .fill(BrandPalette.overviewTeal.opacity(0.55))
-                        .frame(width: max(2, geo.size.width * fraction))
-                }
-                .frame(height: 3)
-                .frame(maxWidth: 220, alignment: .leading)
+                UsageBar(fraction: fraction, height: 4)
+                    .frame(maxWidth: 220, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 

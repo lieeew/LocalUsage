@@ -124,6 +124,17 @@ struct L10n {
 
     var openDashboardButton: String { t("Open Dashboard", "打开主窗口") }
     var quitButton: String { t("Quit LocalUsage", "退出 LocalUsage") }
+    var panelIdleToday: String { t("No usage today", "今日无用量") }
+    var panelScanning: String { t("Scanning…", "正在扫描…") }
+    var panelNoSources: String { t("No enabled sources", "没有启用的数据源") }
+    var metricLast31Days: String { t("Last 31 Days", "近 31 天") }
+    var metricRequests: String { t("Requests", "请求数") }
+    var moreMenu: String { t("More", "更多") }
+    var tokensUnit: String { t("tokens", "Token") }
+
+    func panelUpdated(relative: String) -> String {
+        language == .zhHans ? "更新于 \(relative)" : "Updated \(relative)"
+    }
 
     // MARK: - Account Card
 
