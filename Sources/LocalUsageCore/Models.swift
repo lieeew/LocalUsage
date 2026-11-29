@@ -167,6 +167,9 @@ public struct TokenUsage: Codable, Hashable, Sendable {
 }
 
 public struct ModelUsageRecord: Codable, Hashable, Sendable, Identifiable {
+    /// Bucket for usage events that carry no model name.
+    public static let unattributedModel = "unattributed"
+
     public var id: String { model }
     public var model: String
     public var tokens: TokenUsage

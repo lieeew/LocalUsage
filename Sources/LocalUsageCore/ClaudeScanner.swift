@@ -652,7 +652,7 @@ public final class ClaudeScanner: @unchecked Sendable {
 
             let dayKey = dayKeys.key(for: entry.timestamp)
             let modelName = entry.model?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let normalizedModel = (modelName?.isEmpty == false) ? modelName! : "unattributed"
+            let normalizedModel = (modelName?.isEmpty == false) ? modelName! : ModelUsageRecord.unattributedModel
 
             let resolvedCost: Double?
             if let carried = entry.costUSD {

@@ -3,8 +3,15 @@ import SwiftUI
 
 @MainActor
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
-    weak var store: UsageStore?
-    let reportScheduler = DailyReportScheduler()
+    /// Created with the delegate so it exists before launch completes (e.g. when a notification click launches the app).
+    let store: UsageStore
+    let reportScheduler: DailyReportScheduler
+
+    override init() {
+        store = UsageStore()
+        reportScheduler = DailyReportScheduler(store: store)
+        super.init()
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Must be set before launch completes so a click on a notification that launched the app is delivered.
@@ -18,36 +25,31 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         // Keep running in the menu bar when the extra is enabled.
-        !(store?.config.showMenuBarExtra ?? false)
-    }
-
-    func attach(_ store: UsageStore, openWindow: OpenWindowAction) {
-        self.store = store
-        reportScheduler.openDashboard = { openWindow(id: "dashboard") }
-        reportScheduler.attach(store: store)
+        !store.config.showMenuBarExtra
     }
 }
 
-/// Hands the scene's `openWindow` action and the store to the app delegate once a view appears.
-private struct AppDelegateBridge: ViewModifier {
-    let delegate: AppLifecycleDelegate
-    let store: UsageStore
+/// Hands the scene's `openWindow` action to the report scheduler once a view appears.
+private struct DashboardOpenerBridge: ViewModifier {
+    let scheduler: DailyReportScheduler
     @Environment(\.openWindow) private var openWindow
 
     func body(content: Content) -> some View {
-        content.onAppear { delegate.attach(store, openWindow: openWindow) }
+        content.onAppear { scheduler.openDashboard = { openWindow(id: "dashboard") } }
     }
 }
 
 @main
 struct LocalUsageApp: App {
     @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appDelegate
-    @State private var store = UsageStore()
+
+    private var store: UsageStore { appDelegate.store }
 
     var body: some Scene {
         Window("LocalUsage", id: "dashboard") {
             DashboardWindowView(store: store)
-                .modifier(AppDelegateBridge(delegate: appDelegate, store: store))
+                .environment(\.dailyReportScheduler, appDelegate.reportScheduler)
+                .modifier(DashboardOpenerBridge(scheduler: appDelegate.reportScheduler))
         }
         .defaultSize(width: 1020, height: 700)
         .windowStyle(.titleBar)
@@ -69,14 +71,14 @@ struct LocalUsageApp: App {
             }
         )) {
             MenuBarPanelView(store: store)
-                .modifier(AppDelegateBridge(delegate: appDelegate, store: store))
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: "chart.bar.xaxis")
                 Text(store.menuBarTitle)
                     .monospacedDigit()
             }
-            .modifier(AppDelegateBridge(delegate: appDelegate, store: store))
+            // The label is always rendered, so this works even while the dashboard window is closed.
+            .modifier(DashboardOpenerBridge(scheduler: appDelegate.reportScheduler))
         }
         .menuBarExtraStyle(.window)
     }
