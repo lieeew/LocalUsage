@@ -64,9 +64,8 @@ struct DashboardWindowView: View {
                     let s = store.sidebarSummary(for: snap)
                     NavigationLink(value: DashboardNavItem.source(snap.source.id)) {
                         HStack(spacing: 6) {
-                            Image(systemName: BrandPalette.symbol(for: provider))
-                                .foregroundStyle(BrandPalette.labelMuted)
-                                .frame(width: 16)
+                            ProviderIconView(provider: provider, size: 15)
+                                .frame(width: 16, height: 16)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(snap.source.displayName)
                                     .font(.system(size: 12.5, weight: .medium))

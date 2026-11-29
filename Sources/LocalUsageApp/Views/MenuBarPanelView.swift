@@ -162,7 +162,7 @@ struct MenuBarPanelView: View {
             openSource(snap)
         } label: {
             HStack(spacing: 10) {
-                UsageRing(fraction: fraction, symbol: BrandPalette.symbol(for: snap.source.provider))
+                UsageRing(fraction: fraction, provider: snap.source.provider)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(snap.source.displayName)
                         .font(.system(size: 13.5, weight: .medium))
@@ -192,9 +192,8 @@ struct MenuBarPanelView: View {
             openSource(snap)
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: BrandPalette.symbol(for: snap.source.provider))
-                    .font(.system(size: 12))
-                    .frame(width: 18)
+                ProviderIconView(provider: snap.source.provider, size: 15, muted: true)
+                    .frame(width: 18, height: 18)
                 Text(snap.source.displayName)
                     .font(.system(size: 12.5))
                     .lineLimit(1)

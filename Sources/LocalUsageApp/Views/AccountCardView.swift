@@ -43,11 +43,17 @@ struct AccountCardView: View {
 
     private var headerRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: provider.map(BrandPalette.symbol(for:)) ?? "chart.bar.xaxis")
-                .font(.system(size: compact ? 12 : 14, weight: .semibold))
-                .foregroundStyle(BrandPalette.ink(0.75))
-                .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
-                .background(BrandPalette.ink(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            Group {
+                if let provider {
+                    ProviderIconView(provider: provider, size: compact ? 15 : 17)
+                } else {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.system(size: compact ? 12 : 14, weight: .semibold))
+                        .foregroundStyle(BrandPalette.ink(0.75))
+                }
+            }
+            .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
+            .background(BrandPalette.ink(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)

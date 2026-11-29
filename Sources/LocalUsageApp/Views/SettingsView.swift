@@ -76,9 +76,8 @@ struct SettingsView: View {
                                 store.saveConfigAndRefresh()
                             }
 
-                        Image(systemName: BrandPalette.symbol(for: source.provider))
-                            .foregroundStyle(BrandPalette.color(for: source.provider))
-                            .frame(width: 18)
+                        ProviderIconView(provider: source.provider, size: 16)
+                            .frame(width: 18, height: 18)
 
                         VStack(alignment: .leading, spacing: 2) {
                             TextField(t.displayNamePlaceholder, text: $source.displayName)

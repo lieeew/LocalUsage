@@ -114,14 +114,6 @@ enum BrandPalette {
         }
     }
 
-    static func symbol(for provider: ProviderKind) -> String {
-        switch provider {
-        case .claude: return "sparkles"
-        case .antigravity: return "atom"
-        case .cursor: return "cursorarrow.rays"
-        }
-    }
-
     private static let seriesPalette: [Color] = [
         Color(red: 0.88, green: 0.49, blue: 0.35), // Claude 1
         Color(red: 0.95, green: 0.70, blue: 0.33), // Claude 2

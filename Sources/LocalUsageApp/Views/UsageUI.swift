@@ -23,11 +23,11 @@ struct UsageBar: View {
     }
 }
 
-/// Circular share ring with a monochrome symbol in the middle.
+/// Circular share ring with the provider's brand icon in the middle.
 struct UsageRing: View {
     let fraction: Double
     var tint: Color = BrandPalette.usageBar
-    let symbol: String
+    let provider: ProviderKind
     var size: CGFloat = 36
 
     var body: some View {
@@ -39,9 +39,7 @@ struct UsageRing: View {
                 .trim(from: 0, to: clamped)
                 .stroke(tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.36, weight: .medium))
-                .foregroundStyle(BrandPalette.ink(0.75))
+            ProviderIconView(provider: provider, size: size * 0.48)
         }
         .frame(width: size, height: size)
     }
@@ -185,7 +183,7 @@ struct SectionLabel: View {
     }
 }
 
-/// Bold provider title with its monochrome symbol on the right.
+/// Bold provider title with its brand icon on the right.
 struct ProviderSectionHeader: View {
     let provider: ProviderKind
     let title: String
@@ -196,9 +194,7 @@ struct ProviderSectionHeader: View {
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(BrandPalette.textPrimary)
             Spacer()
-            Image(systemName: BrandPalette.symbol(for: provider))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(BrandPalette.ink(0.6))
+            ProviderIconView(provider: provider, size: 16)
         }
     }
 }
