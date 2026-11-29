@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import UserNotifications
 import LocalUsageCore
 
@@ -14,20 +15,21 @@ final class DailyReportScheduler: NSObject, UNUserNotificationCenterDelegate {
     private static let lastSentDayKey = "dailyReport.lastSentDayKey"
     nonisolated private static let categoryIdentifier = "localusage.dailyReport"
 
-    weak var store: UsageStore? {
-        didSet { reschedule() }
-    }
-    /// Opens the dashboard window; captured from a SwiftUI view's `openWindow` environment.
+    private let store: UsageStore
+    /// Opens (or focuses) the dashboard window; captured from a SwiftUI view's `openWindow` environment.
     var openDashboard: (() -> Void)?
 
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var isDelivering = false
-    private var pendingOpenReport = false
 
     /// UNUserNotificationCenter traps when the process has no bundle (e.g. `swift run`).
     private var isAvailable: Bool {
         Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app"
+    }
+
+    init(store: UsageStore) {
+        self.store = store
     }
 
     func start() {
@@ -40,24 +42,37 @@ final class DailyReportScheduler: NSObject, UNUserNotificationCenterDelegate {
         ) { [weak self] _ in
             Task { @MainActor in self?.reschedule() }
         }
+        observeSchedule()
+    }
+
+    /// Re-arms whenever `store.config` changes (toggle, delivery time). Observation tracks the whole
+    /// config, so unrelated edits re-arm too; that is harmless because re-arming is idempotent.
+    private func observeSchedule() {
+        withObservationTracking {
+            reschedule()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeSchedule() }
+        }
     }
 
     /// Re-arms the timer for the next delivery time and catches up on a missed delivery today.
-    func reschedule(now: Date = Date()) {
+    private func reschedule(now: Date = Date()) {
         timer?.invalidate()
         timer = nil
-        guard isAvailable, let store, store.config.dailyReportEnabled else { return }
-        requestAuthorizationIfNeeded()
+        // Reading `store.config` here is what `observeSchedule` tracks.
+        let config = store.config
+        guard config.dailyReportEnabled else { return }
 
         let calendar = Calendar.current
-        let minutes = store.config.dailyReportMinutes
+        let minutes = config.dailyReportMinutes
         let todayFire = calendar.date(
             bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: now
         ) ?? now
-        let todayKey = DateUtils.localDayKey(from: now, calendar: calendar)
 
-        if now >= todayFire, UserDefaults.standard.string(forKey: Self.lastSentDayKey) != todayKey {
-            Task { await deliver(force: false) }
+        if now >= todayFire {
+            Task { await deliverIfDue() }
+        } else {
+            Task { _ = await ensureAuthorized() }
         }
 
         let nextFire = now < todayFire ? todayFire : (calendar.date(byAdding: .day, value: 1, to: todayFire) ?? todayFire)
@@ -68,32 +83,47 @@ final class DailyReportScheduler: NSObject, UNUserNotificationCenterDelegate {
         self.timer = timer
     }
 
-    /// Builds today's report from freshly scanned data and posts it.
-    /// `force` (the Settings "Send Now" button) bypasses the once-per-day and empty-day checks.
-    func deliver(force: Bool) async {
-        guard isAvailable, let store, !isDelivering else { return }
+    /// Scheduled delivery: at most once per local day, skipped (not marked) while today is still empty.
+    private func deliverIfDue() async {
+        let todayKey = DateUtils.localDayKey(from: Date())
+        guard !isDelivering, UserDefaults.standard.string(forKey: Self.lastSentDayKey) != todayKey else { return }
         isDelivering = true
         defer { isDelivering = false }
+        guard await ensureAuthorized() else { return }
+        let report = await store.refreshedDailyReport()
+        guard !report.isEmpty else { return }
+        try? await post(report)
+    }
 
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        var status = settings.authorizationStatus
-        if status == .notDetermined {
-            let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
-            status = granted ? .authorized : .denied
-        }
-        guard status == .authorized || status == .provisional else {
-            if force { store.statusNotice = .notificationsDenied }
+    /// Settings "Send Now": always posts today's report and reports the outcome.
+    func sendNow() async {
+        guard isAvailable else { return }
+        guard await ensureAuthorized() else {
+            store.statusNotice = .notificationsDenied
             return
         }
-
-        let report = await store.refreshedDailyReport()
-        if !force {
-            guard UserDefaults.standard.string(forKey: Self.lastSentDayKey) != report.dateKey else { return }
-            // Nothing to report yet: leave the day unmarked so a later wake/launch can still deliver.
-            guard !report.isEmpty else { return }
+        do {
+            try await post(await store.refreshedDailyReport())
+            store.statusNotice = .dailyReportSent
+        } catch {
+            store.statusNotice = .notificationsDenied
         }
+    }
 
+    /// Requests permission on first use; true when alerts may be posted.
+    private func ensureAuthorized() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        switch await center.notificationSettings().authorizationStatus {
+        case .authorized, .provisional:
+            return true
+        case .notDetermined:
+            return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        default:
+            return false
+        }
+    }
+
+    private func post(_ report: DailyReport) async throws {
         let t = store.l10n
         let content = UNMutableNotificationContent()
         content.title = t.reportNotificationTitle(report)
@@ -102,49 +132,19 @@ final class DailyReportScheduler: NSObject, UNUserNotificationCenterDelegate {
         content.threadIdentifier = Self.categoryIdentifier
         content.categoryIdentifier = Self.categoryIdentifier
 
-        let request = UNNotificationRequest(
+        try await UNUserNotificationCenter.current().add(UNNotificationRequest(
             identifier: "\(Self.categoryIdentifier).\(report.dateKey)",
             content: content,
             trigger: nil
-        )
-        do {
-            try await center.add(request)
-            UserDefaults.standard.set(report.dateKey, forKey: Self.lastSentDayKey)
-            if force { store.statusNotice = .dailyReportSent }
-        } catch {
-            if force { store.statusNotice = .notificationsDenied }
-        }
+        ))
+        UserDefaults.standard.set(report.dateKey, forKey: Self.lastSentDayKey)
     }
 
-    /// Opens the dashboard on the report page; deferred until the store is attached on cold launch.
+    /// Shows the report page in the dashboard window.
     func openReport() {
-        guard let store else {
-            pendingOpenReport = true
-            return
-        }
-        pendingOpenReport = false
         store.showDailyReport()
         NSApp.activate(ignoringOtherApps: true)
-        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("dashboard") == true }) {
-            window.makeKeyAndOrderFront(nil)
-        } else {
-            openDashboard?()
-        }
-    }
-
-    func attach(store: UsageStore) {
-        guard self.store !== store else { return }
-        store.dailyReportScheduler = self
-        self.store = store
-        if pendingOpenReport { openReport() }
-    }
-
-    private func requestAuthorizationIfNeeded() {
-        Task {
-            let center = UNUserNotificationCenter.current()
-            guard await center.notificationSettings().authorizationStatus == .notDetermined else { return }
-            _ = try? await center.requestAuthorization(options: [.alert, .sound])
-        }
+        openDashboard?()
     }
 
     // MARK: - UNUserNotificationCenterDelegate
@@ -162,5 +162,16 @@ final class DailyReportScheduler: NSObject, UNUserNotificationCenterDelegate {
     ) async {
         guard response.notification.request.content.categoryIdentifier == Self.categoryIdentifier else { return }
         await MainActor.run { self.openReport() }
+    }
+}
+
+private struct DailyReportSchedulerKey: EnvironmentKey {
+    static let defaultValue: DailyReportScheduler? = nil
+}
+
+extension EnvironmentValues {
+    var dailyReportScheduler: DailyReportScheduler? {
+        get { self[DailyReportSchedulerKey.self] }
+        set { self[DailyReportSchedulerKey.self] = newValue }
     }
 }

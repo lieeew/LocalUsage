@@ -114,9 +114,9 @@ final class UsageStore {
 
     private let cacheStore: UsageCacheStore
     private let scanners: [ProviderKind: any UsageScanning]
-    @ObservationIgnored weak var dailyReportScheduler: DailyReportScheduler?
     @ObservationIgnored private var refreshTimer: Timer?
     @ObservationIgnored private var pendingRefresh = false
+    @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var noticeDismissTask: Task<Void, Never>?
 
     init() {
@@ -210,13 +210,9 @@ final class UsageStore {
         dailyReport = DailyReport.build(snapshots: enabled, now: now)
     }
 
-    /// Re-scans and returns a fresh report; waits for any in-flight scan to finish first.
+    /// Re-scans (joining any in-flight scan) and returns the fresh report.
     func refreshedDailyReport() async -> DailyReport {
         await refreshAll()
-        while isScanning {
-            try? await Task.sleep(nanoseconds: 200_000_000)
-        }
-        dailyReport = DailyReport.build(snapshots: enabledSnapshots)
         return dailyReport
     }
 
@@ -229,7 +225,7 @@ final class UsageStore {
         var models = Set<String>()
         for snap in snapshots {
             for rec in snap.dailyByDate.values {
-                for (name, m) in rec.models where !m.isPriced && name != "cursor-estimated" && name != "unattributed" {
+                for (name, m) in rec.models where !m.isPriced && name != "cursor-estimated" && name != ModelUsageRecord.unattributedModel {
                     models.insert(name)
                 }
             }
@@ -239,17 +235,26 @@ final class UsageStore {
 
     /// Runs a full incremental scan. Calls made while a scan is in flight are coalesced into
     /// one follow-up scan, so config changes (new source, custom rates, CSV import) are never dropped.
+    /// Every caller returns only once that whole scan (including the follow-up) has finished.
     func refreshAll() async {
-        guard !isScanning else {
+        if let scanTask {
             pendingRefresh = true
+            await scanTask.value
             return
         }
-        isScanning = true
-        defer { isScanning = false }
-        repeat {
-            pendingRefresh = false
-            await performScan()
-        } while pendingRefresh
+        let task = Task {
+            isScanning = true
+            defer {
+                isScanning = false
+                scanTask = nil
+            }
+            repeat {
+                pendingRefresh = false
+                await performScan()
+            } while pendingRefresh
+        }
+        scanTask = task
+        await task.value
     }
 
     private func performScan() async {
