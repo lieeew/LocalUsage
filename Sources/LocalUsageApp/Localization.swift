@@ -24,10 +24,12 @@ enum StatusNotice: Equatable {
     case pricingReset
     case cacheRebuilt
     case launchAtLoginFailed(String)
+    case notificationsDenied
+    case dailyReportSent
 
     var isError: Bool {
         switch self {
-        case .csvImportFailed, .pricingSyncFailed, .launchAtLoginFailed, .directoryAlreadyTracked: return true
+        case .csvImportFailed, .pricingSyncFailed, .launchAtLoginFailed, .directoryAlreadyTracked, .notificationsDenied: return true
         default: return false
         }
     }
@@ -45,6 +47,8 @@ enum StatusNotice: Equatable {
         case (.pricingReset, .pricingReset): return true
         case (.cacheRebuilt, .cacheRebuilt): return true
         case (.launchAtLoginFailed(let a), .launchAtLoginFailed(let b)): return a == b
+        case (.notificationsDenied, .notificationsDenied): return true
+        case (.dailyReportSent, .dailyReportSent): return true
         default: return false
         }
     }
@@ -417,6 +421,113 @@ struct L10n {
             return language == .zhHans
                 ? "开机自启设置仅在打包为 .app 后生效：\(detail)"
                 : "Launch at login only takes effect when packaged as a .app bundle: \(detail)"
+        case .notificationsDenied:
+            return t(
+                "Notifications are off for LocalUsage — enable them in System Settings › Notifications",
+                "LocalUsage 的通知已关闭，请在「系统设置 › 通知」中开启"
+            )
+        case .dailyReportSent:
+            return t("Daily report notification sent", "日报通知已发送")
         }
     }
+}
+
+// MARK: - Daily Report
+
+extension L10n {
+    var sidebarDailyReport: String { t("Daily Report", "今日日报") }
+
+    var reportCoverTitle: String { t("AI Daily Report", "今日 AI 日报") }
+    var reportTearHint: String { t("Drag down to tear off today", "向下拖动，撕开今天") }
+    var reportTapHint: String { t("or click the page", "或直接点击纸页") }
+    var reportTearAgain: String { t("Tear again", "再撕一次") }
+    var reportReceiptTitle: String { t("DAILY USAGE RECEIPT", "今日用量小票") }
+    var reportOverview: String { t("Today", "今日总览") }
+    var reportTokens: String { "Tokens" }
+    var reportCost: String { t("Cost", "费用") }
+    var reportRequests: String { t("Requests", "请求") }
+    var reportYesterday: String { t("Yesterday", "昨日") }
+    var reportFavoriteModel: String { t("Favorite Model", "今日最爱模型") }
+    var reportFavoriteTool: String { t("Favorite Tool", "今日最爱工具") }
+    var reportOtherModels: String { t("Others", "其他") }
+    var reportLast7Days: String { t("Last 7 Days", "近 7 天") }
+    var reportSevenDayAvg: String { t("7-day avg", "7 日均值") }
+    var reportStreak: String { t("Streak", "连续活跃") }
+    var reportCacheHit: String { t("Cache hit", "缓存命中") }
+    var reportOutputRatio: String { t("Output / input", "输出 / 输入") }
+    var reportEmptyTitle: String { t("Nothing on the receipt yet", "今天的小票还是空的") }
+    var reportEmptyMessage: String {
+        t("No AI usage recorded today. Come back after some coding!", "今天还没有记录到 AI 用量，写会儿代码再来看看吧。")
+    }
+    var reportFooter: String { t("THANK YOU · SEE YOU TOMORROW", "感谢使用 · 明天见") }
+    var reportNoYesterday: String { t("new", "新") }
+
+    func reportStreakDays(_ days: Int) -> String {
+        language == .zhHans ? "\(days) 天" : "\(days) \(days == 1 ? "day" : "days")"
+    }
+
+    func reportDeltaText(_ percent: Double) -> String {
+        let value = abs(percent) >= 10 ? String(format: "%.0f%%", abs(percent)) : String(format: "%.1f%%", abs(percent))
+        return (percent >= 0 ? "↑ " : "↓ ") + value
+    }
+
+    /// One-line theme for the day shown on the calendar cover.
+    func reportHeadline(_ report: DailyReport) -> String {
+        guard !report.isEmpty else { return t("A quiet day so far", "今天还很安静") }
+        var parts: [String] = []
+        if let model = report.favoriteModel?.model {
+            parts.append(language == .zhHans ? "\(model) 主场" : "\(model) day")
+        }
+        if let delta = report.tokenDeltaPercent {
+            let pct = String(format: "%.0f%%", abs(delta))
+            if language == .zhHans {
+                parts.append(delta >= 0 ? "比昨天多 \(pct)" : "比昨天少 \(pct)")
+            } else {
+                parts.append(delta >= 0 ? "\(pct) more than yesterday" : "\(pct) less than yesterday")
+            }
+        } else {
+            parts.append(t("a fresh start", "崭新的一天"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    func reportNotificationTitle(_ report: DailyReport) -> String {
+        let tokens = UsageFormat.compactTokens(report.today.tokens.total)
+        return language == .zhHans ? "今日 AI 日报 · \(tokens) Token" : "Your AI Daily Report · \(tokens) tokens"
+    }
+
+    func reportNotificationBody(_ report: DailyReport) -> String {
+        guard !report.isEmpty else {
+            return t("No AI usage recorded today yet.", "今天还没有记录到 AI 用量。")
+        }
+        var parts: [String] = []
+        if let model = report.favoriteModel?.model {
+            parts.append(language == .zhHans ? "最爱模型 \(model)" : "Favorite model: \(model)")
+        }
+        if let provider = report.favoriteProvider?.provider.displayName {
+            parts.append(language == .zhHans ? "主力工具 \(provider)" : "top tool: \(provider)")
+        }
+        var body = parts.joined(separator: language == .zhHans ? "，" : ", ")
+        if let delta = report.tokenDeltaPercent {
+            let pct = String(format: "%.0f%%", abs(delta))
+            if language == .zhHans {
+                body += delta >= 0 ? "。比昨天多 \(pct)" : "。比昨天少 \(pct)"
+            } else {
+                body += delta >= 0 ? ". \(pct) more than yesterday" : ". \(pct) less than yesterday"
+            }
+        }
+        return body + t(". Click to tear off today's page →", "。点开撕开今天 →")
+    }
+
+    var dailyReportSectionTitle: String { t("Daily Report", "每日日报") }
+    var dailyReportEnableLabel: String { t("Send a daily report notification", "每天推送用量日报通知") }
+    var dailyReportTimeLabel: String { t("Delivery time", "推送时间") }
+    var dailyReportHint: String {
+        t(
+            "LocalUsage must be running (e.g. in the menu bar). Missed reports are delivered once when the Mac wakes or the app starts.",
+            "需要 LocalUsage 保持运行（如常驻菜单栏）。错过时间会在电脑唤醒或启动应用时补发一次。"
+        )
+    }
+    var dailyReportSendNow: String { t("Send Now", "立即发送") }
+    var dailyReportOpen: String { t("Open Report", "查看日报") }
 }

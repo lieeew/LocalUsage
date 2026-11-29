@@ -39,6 +39,9 @@ struct DashboardWindowView: View {
                             .foregroundStyle(BrandPalette.overviewTeal)
                     }
                 }
+                NavigationLink(value: DashboardNavItem.dailyReport) {
+                    Label(t.sidebarDailyReport, systemImage: "calendar.badge.clock")
+                }
             }
 
             sidebarProviderSection(.claude, header: t.sidebarClaudeAccounts)
@@ -108,6 +111,8 @@ struct DashboardWindowView: View {
             } else {
                 ContentUnavailableView(store.l10n.sourceUnavailable, systemImage: "tray")
             }
+        case .dailyReport:
+            DailyReportView(store: store)
         case .settings:
             SettingsView(store: store)
         }

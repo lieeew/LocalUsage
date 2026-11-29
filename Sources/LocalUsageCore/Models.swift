@@ -434,6 +434,16 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var language: AppLanguage
     public var appearance: AppAppearance
     public var showMenuBarExtra: Bool
+    public var dailyReportEnabled: Bool
+    /// Local time-of-day for the daily report notification, in minutes after midnight.
+    public var dailyReportMinutes: Int
+
+    /// Default daily report time: 18:00.
+    public static let defaultDailyReportMinutes = 18 * 60
+
+    public static func clampedDailyReportMinutes(_ minutes: Int) -> Int {
+        min(max(minutes, 0), 24 * 60 - 1)
+    }
 
     /// Shortest timer interval the app schedules; anything lower (but > 0) is raised to this.
     public static let minRefreshIntervalSeconds = 15
@@ -453,6 +463,8 @@ public struct AppConfig: Codable, Hashable, Sendable {
         case language
         case appearance
         case showMenuBarExtra
+        case dailyReportEnabled
+        case dailyReportMinutes
     }
 
     public init(
@@ -461,7 +473,9 @@ public struct AppConfig: Codable, Hashable, Sendable {
         customRates: [CustomModelRate] = [],
         language: AppLanguage = .systemDefault(),
         appearance: AppAppearance = .system,
-        showMenuBarExtra: Bool = true
+        showMenuBarExtra: Bool = true,
+        dailyReportEnabled: Bool = true,
+        dailyReportMinutes: Int = AppConfig.defaultDailyReportMinutes
     ) {
         self.sources = sources
         self.refreshIntervalSeconds = Self.clampedRefreshInterval(refreshIntervalSeconds)
@@ -469,6 +483,8 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.language = language
         self.appearance = appearance
         self.showMenuBarExtra = showMenuBarExtra
+        self.dailyReportEnabled = dailyReportEnabled
+        self.dailyReportMinutes = Self.clampedDailyReportMinutes(dailyReportMinutes)
     }
 
     public init(from decoder: Decoder) throws {
@@ -481,5 +497,9 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.language = (try? container.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? .systemDefault()
         self.appearance = (try? container.decodeIfPresent(AppAppearance.self, forKey: .appearance)) ?? .system
         self.showMenuBarExtra = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarExtra) ?? true
+        self.dailyReportEnabled = try container.decodeIfPresent(Bool.self, forKey: .dailyReportEnabled) ?? true
+        self.dailyReportMinutes = Self.clampedDailyReportMinutes(
+            try container.decodeIfPresent(Int.self, forKey: .dailyReportMinutes) ?? Self.defaultDailyReportMinutes
+        )
     }
 }

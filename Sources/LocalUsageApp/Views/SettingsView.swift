@@ -27,6 +27,7 @@ struct SettingsView: View {
                 }
 
                 generalSection
+                dailyReportSection
                 sourcesSection
                 cacheSection
                 cursorCSVSection
@@ -236,6 +237,68 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var dailyReportSection: some View {
+        let t = store.l10n
+        return settingsCard(title: t.dailyReportSectionTitle) {
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle(isOn: $store.config.dailyReportEnabled) {
+                    Text(t.dailyReportEnableLabel)
+                        .font(.system(size: 13))
+                        .foregroundStyle(BrandPalette.textPrimary)
+                }
+                .onChange(of: store.config.dailyReportEnabled) { _, _ in
+                    store.saveConfigOnly()
+                    store.dailyReportScheduler?.reschedule()
+                }
+
+                HStack {
+                    Text(t.dailyReportTimeLabel)
+                        .font(.system(size: 13))
+                        .foregroundStyle(BrandPalette.textPrimary)
+                    Spacer()
+                    DatePicker(t.dailyReportTimeLabel, selection: dailyReportTime, displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .datePickerStyle(.field)
+                        .frame(width: 90)
+                        .disabled(!store.config.dailyReportEnabled)
+                        .onChange(of: store.config.dailyReportMinutes) { _, _ in
+                            store.saveConfigOnly()
+                            store.dailyReportScheduler?.reschedule()
+                        }
+                }
+
+                Text(t.dailyReportHint)
+                    .font(.system(size: 11))
+                    .foregroundStyle(BrandPalette.labelMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 8) {
+                    Button(t.dailyReportSendNow) {
+                        Task { await store.dailyReportScheduler?.deliver(force: true) }
+                    }
+                    Button(t.dailyReportOpen) {
+                        store.showDailyReport()
+                    }
+                }
+                .controlSize(.small)
+            }
+        }
+    }
+
+    /// Bridges the stored minutes-after-midnight to a `Date` for the time picker.
+    private var dailyReportTime: Binding<Date> {
+        Binding(
+            get: {
+                let minutes = store.config.dailyReportMinutes
+                return Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+                store.config.dailyReportMinutes = AppConfig.clampedDailyReportMinutes((comps.hour ?? 18) * 60 + (comps.minute ?? 0))
+            }
+        )
     }
 
     private static let customIntervalTag = -1
