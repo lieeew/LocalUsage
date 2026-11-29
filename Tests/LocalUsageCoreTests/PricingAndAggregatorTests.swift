@@ -142,4 +142,22 @@ struct PricingAndAggregatorTests {
         #expect(decoded.sources.isEmpty)
         #expect(decoded.customRates.isEmpty)
     }
+
+    @Test("DateUtils.resolveChartDayKey maps interior and boundary dates cleanly")
+    func resolveChartDayKeyHandlesInteriorAndEdges() {
+        let cal = Calendar.current
+        let keys = ["2026-11-10", "2026-11-11", "2026-11-12"]
+
+        let midday = cal.date(byAdding: .hour, value: 14, to: DateUtils.date(fromDayKey: "2026-11-11", calendar: cal)!)!
+        #expect(DateUtils.resolveChartDayKey(for: midday, orderedDayKeys: keys, calendar: cal) == "2026-11-11")
+
+        let beforeStart = DateUtils.date(fromDayKey: "2026-11-09", calendar: cal)!
+        #expect(DateUtils.resolveChartDayKey(for: beforeStart, orderedDayKeys: keys, calendar: cal) == "2026-11-10")
+
+        // Right edge of last bar can sample next day's 00:00:00; should clamp to last valid key.
+        let rightEdge = DateUtils.date(fromDayKey: "2026-11-13", calendar: cal)!
+        #expect(DateUtils.resolveChartDayKey(for: rightEdge, orderedDayKeys: keys, calendar: cal) == "2026-11-12")
+
+        #expect(DateUtils.resolveChartDayKey(for: midday, orderedDayKeys: [], calendar: cal) == nil)
+    }
 }

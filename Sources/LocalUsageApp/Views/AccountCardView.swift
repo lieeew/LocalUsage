@@ -14,11 +14,10 @@ struct AccountCardView: View {
     var onSelect: (() -> Void)? = nil
 
     @State private var showCurve: Bool = false
-    @State private var hoveredDate: Date?
+    @State private var hoverAnchor: ChartHoverAnchor?
 
     private var hoveredPoint: DailyChartPoint? {
-        guard let hoveredDate else { return nil }
-        let key = DateUtils.localDayKey(from: hoveredDate)
+        guard let key = hoverAnchor?.dayKey else { return nil }
         return summary.dailyPoints.first { $0.date == key }
     }
 
@@ -52,10 +51,7 @@ struct AccountCardView: View {
             RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous)
                 .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
         )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onSelect?()
-        }
+        .optionalTapGesture(onSelect)
     }
 
     private var headerRow: some View {
@@ -180,33 +176,19 @@ struct AccountCardView: View {
 
     private var miniChartArea: some View {
         let points = summary.dailyPoints
+        let orderedKeys = points.map(\.date)
         let maxVal: Double = max(
             points.map { useTokensForBars ? Double($0.tokens) : $0.costUSD }.max() ?? 0,
             1e-6
         )
         let stubHeight = maxVal * 0.045
+        let hoveredKey = hoverAnchor?.dayKey
 
-        return VStack(alignment: .leading, spacing: 4) {
-            if let hp = hoveredPoint {
-                HStack(spacing: 8) {
-                    Text(hp.date)
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.white)
-                    if hp.hasCost {
-                        Text(UsageFormat.cost(hp.costUSD))
-                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(accentColor)
-                    }
-                    Text("\(UsageFormat.compactTokens(hp.tokens)) tokens")
-                        .font(.system(size: 10).monospacedDigit())
-                        .foregroundStyle(BrandPalette.labelMuted)
-                    Spacer()
-                }
-                .transition(.opacity)
-            }
-
-            Chart(points) { pt in
+        return Chart {
+            ForEach(points) { pt in
                 let rawValue = useTokensForBars ? Double(pt.tokens) : pt.costUSD
+                let isHovered = (hoveredKey == pt.date)
+
                 if showCurve {
                     AreaMark(
                         x: .value("Date", pt.dayDate, unit: .day),
@@ -237,20 +219,87 @@ struct AccountCardView: View {
                         width: .ratio(0.76)
                     )
                     .cornerRadius(3)
-                    .foregroundStyle(rawValue > 0 ? accentColor : accentColor.opacity(0.32))
-                }
-
-                if let hp = hoveredPoint, hp.date == pt.date {
-                    RuleMark(x: .value("Selected", pt.dayDate, unit: .day))
-                        .foregroundStyle(Color.white.opacity(0.28))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    .foregroundStyle(
+                        rawValue > 0
+                            ? (hoveredKey == nil ? accentColor : (isHovered ? accentColor : accentColor.opacity(0.50)))
+                            : accentColor.opacity(isHovered ? 0.58 : 0.30)
+                    )
                 }
             }
-            .chartXAxis(.hidden)
-            .chartYAxis(.hidden)
-            .chartYScale(domain: 0...(maxVal * 1.08))
-            .chartXSelection(value: $hoveredDate)
-            .frame(height: compact ? 52 : 76)
+
+            if let hp = hoveredPoint {
+                RuleMark(x: .value("Selected", hp.dayDate, unit: .day))
+                    .foregroundStyle(Color.white.opacity(0.32))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
+
+                if showCurve {
+                    let yVal = useTokensForBars ? Double(hp.tokens) : hp.costUSD
+                    PointMark(
+                        x: .value("Date", hp.dayDate, unit: .day),
+                        y: .value("Usage", yVal)
+                    )
+                    .symbolSize(38)
+                    .foregroundStyle(.white)
+                }
+            }
+        }
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .chartYScale(domain: 0...(maxVal * 1.10))
+        .chartPassiveDayHover(
+            orderedDayKeys: orderedKeys,
+            dayDateForKey: { key in points.first(where: { $0.date == key })?.dayDate },
+            yValueForKey: nil,
+            hovered: $hoverAnchor
+        )
+        .frame(height: compact ? 52 : 76)
+        .overlay(alignment: .topLeading) {
+            miniFloatingTooltip
+        }
+        .onChange(of: summary.windowDays) { _, _ in hoverAnchor = nil }
+    }
+
+    @ViewBuilder
+    private var miniFloatingTooltip: some View {
+        if let anchor = hoverAnchor, let hp = hoveredPoint {
+            let pillWidth: CGFloat = compact ? 156 : 186
+            let halfW = pillWidth / 2
+            let minX = anchor.plotRect.minX + halfW
+            let maxX = max(minX, anchor.plotRect.maxX - halfW)
+            let clampedX = min(max(anchor.anchorX, minX), maxX)
+
+            HStack(spacing: 6) {
+                Text(compact ? DateUtils.shortMonthDay(fromDayKey: hp.date) : hp.date)
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if hp.hasCost {
+                    Text(UsageFormat.cost(hp.costUSD))
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .foregroundStyle(accentColor)
+                        .lineLimit(1)
+                }
+                Text(UsageFormat.compactTokens(hp.tokens))
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(BrandPalette.labelMuted)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .frame(maxWidth: pillWidth)
+            .fixedSize(horizontal: true, vertical: true)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color(red: 0.15, green: 0.145, blue: 0.14).opacity(0.96))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.42), radius: 8, x: 0, y: 3)
+            .position(x: clampedX, y: -13)
+            .allowsHitTesting(false)
+            .zIndex(10)
         }
     }
 }

@@ -43,6 +43,30 @@ public enum DateUtils {
         return calendar.date(byAdding: .day, value: -max(0, daysAgo), to: startOfToday) ?? startOfToday
     }
 
+    /// Maps a continuous date sampled from a chart X-axis to a valid day key in `orderedDayKeys`.
+    /// Clamps boundary samples (such as the exact right edge of the last day rounding to next day's 00:00)
+    /// to prevent hover flicker near plot edges.
+    public static func resolveChartDayKey(
+        for date: Date,
+        orderedDayKeys: [String],
+        calendar: Calendar = .current
+    ) -> String? {
+        guard let firstKey = orderedDayKeys.first, let lastKey = orderedDayKeys.last else {
+            return nil
+        }
+        let key = localDayKey(from: date, calendar: calendar)
+        if orderedDayKeys.contains(key) {
+            return key
+        }
+        if key < firstKey {
+            return firstKey
+        }
+        if key > lastKey {
+            return lastKey
+        }
+        return nil
+    }
+
     public static func parseISOTimestamp(_ raw: String) -> Date? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
