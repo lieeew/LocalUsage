@@ -53,6 +53,7 @@ struct DashboardWindowView: View {
 
     @ViewBuilder
     private func sidebarProviderSection(_ provider: ProviderKind, header: String) -> some View {
+        let t = store.l10n
         let items = store.snapshots(for: provider)
         if !items.isEmpty {
             Section(header) {
@@ -67,7 +68,7 @@ struct DashboardWindowView: View {
                                 Text(snap.source.displayName)
                                     .font(.system(size: 12.5, weight: .medium))
                                     .lineLimit(1)
-                                Text("31d \(UsageFormat.compactTokens(s.windowTokens))")
+                                Text("\(t.rangeDays(UsageStore.sidebarWindowDays)) \(UsageFormat.compactTokens(s.windowTokens))")
                                     .font(.system(size: 10).monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
@@ -289,10 +290,10 @@ struct DashboardWindowView: View {
         let tb = summary.windowTokenBreakdown
         let total = max(1, tb.total)
         let segments: [(String, Int64, Color)] = [
-            ("Input", tb.input, BrandPalette.tokenInput),
-            ("Output", tb.output, BrandPalette.tokenOutput),
-            ("Cache Read", tb.cacheRead, BrandPalette.tokenCacheRead),
-            ("Cache Write", tb.cacheWrite, BrandPalette.tokenCacheWrite)
+            (t.tokenInput, tb.input, BrandPalette.tokenInput),
+            (t.tokenOutput, tb.output, BrandPalette.tokenOutput),
+            (t.tokenCacheRead, tb.cacheRead, BrandPalette.tokenCacheRead),
+            (t.tokenCacheWrite, tb.cacheWrite, BrandPalette.tokenCacheWrite)
         ]
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -371,7 +372,7 @@ struct DashboardWindowView: View {
                 statMiniBox(
                     title: t.cursorStatCommitAIShare,
                     value: extras.commitSummary.scoredCommitCount > 0
-                        ? String(format: "%.1f%% (%d commits)", extras.commitSummary.aiSharePercent, extras.commitSummary.scoredCommitCount)
+                        ? t.commitAIShareValue(percent: extras.commitSummary.aiSharePercent, commits: extras.commitSummary.scoredCommitCount)
                         : "—"
                 )
             }

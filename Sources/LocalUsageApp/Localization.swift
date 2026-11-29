@@ -204,6 +204,11 @@ struct L10n {
     var cursorStatAcceptedLines: String { t("Accepted AI Lines", "AI 采纳代码行") }
     var cursorStatCommitAIShare: String { t("Commit AI Share", "Commit AI 占比") }
 
+    func commitAIShareValue(percent: Double, commits: Int) -> String {
+        let pct = String(format: "%.1f%%", percent)
+        return language == .zhHans ? "\(pct)（\(commits) 次提交）" : "\(pct) (\(commits) commits)"
+    }
+
     func cursorImportedCSVBanner(rows: Int, range: String) -> String {
         if language == .zhHans {
             return "已导入 Cursor 官方 CSV：\(rows) 条记录（\(range)），对应日期已自动切换为精确计费数据。"
