@@ -3,32 +3,70 @@ import Foundation
 public struct PricingSyncResult: Sendable, Hashable {
     public let modelCount: Int
     public let updatedAt: String
-    public let sourceLabel: String
+    public let usedRepoSnapshot: Bool
+    public let sources: [String]
     public let updatedSupplement: Bool
+
+    public var sourceLabel: String {
+        formattedSourceLabel(language: .systemDefault())
+    }
+
+    public func formattedSourceLabel(language: AppLanguage) -> String {
+        let joined = sources.joined(separator: " + ")
+        if usedRepoSnapshot {
+            switch language {
+            case .zhHans:
+                return joined.isEmpty ? "GitHub 仓库快照" : "GitHub 仓库快照（\(joined)）"
+            case .en:
+                return joined.isEmpty ? "GitHub repo snapshot" : "GitHub repo snapshot (\(joined))"
+            }
+        }
+        return joined.isEmpty ? "LiteLLM" : joined
+    }
 
     public init(
         modelCount: Int,
         updatedAt: String,
-        sourceLabel: String,
+        usedRepoSnapshot: Bool,
+        sources: [String],
         updatedSupplement: Bool
     ) {
         self.modelCount = modelCount
         self.updatedAt = updatedAt
-        self.sourceLabel = sourceLabel
+        self.usedRepoSnapshot = usedRepoSnapshot
+        self.sources = sources
         self.updatedSupplement = updatedSupplement
     }
 }
 
 public enum PricingSyncError: LocalizedError, Sendable {
+    case allSourcesUnreachable
     case networkFailed(String)
-    case invalidCatalog(String)
+    case invalidCatalog(count: Int, minimum: Int)
     case saveFailed(String)
 
     public var errorDescription: String? {
-        switch self {
-        case .networkFailed(let msg): return "无法连接定价源：\(msg)"
-        case .invalidCatalog(let msg): return "定价数据校验未通过：\(msg)"
-        case .saveFailed(let msg): return "保存本地定价缓存失败：\(msg)"
+        localizedMessage(language: .systemDefault())
+    }
+
+    public func localizedMessage(language: AppLanguage) -> String {
+        switch (self, language) {
+        case (.allSourcesUnreachable, .zhHans):
+            return "无法连接定价源：GitHub 仓库与上游定价源（LiteLLM / models.dev）均无法访问，请检查网络或代理设置。"
+        case (.allSourcesUnreachable, .en):
+            return "Unable to reach pricing sources: GitHub repo and upstream catalogs (LiteLLM / models.dev) are unreachable. Check your network or proxy settings."
+        case (.networkFailed(let msg), .zhHans):
+            return "无法连接定价源：\(msg)"
+        case (.networkFailed(let msg), .en):
+            return "Unable to connect to pricing source: \(msg)"
+        case (.invalidCatalog(let count, let minimum), .zhHans):
+            return "定价数据校验未通过：解析得到有效模型仅 \(count) 条（低于阈值 \(minimum)）"
+        case (.invalidCatalog(let count, let minimum), .en):
+            return "Pricing validation failed: parsed only \(count) valid models (below threshold \(minimum))."
+        case (.saveFailed(let msg), .zhHans):
+            return "保存本地定价缓存失败：\(msg)"
+        case (.saveFailed(let msg), .en):
+            return "Failed to save local pricing cache: \(msg)"
         }
     }
 }
@@ -55,13 +93,11 @@ public enum PricingSyncService {
             let updatedSupplement = await syncSupplementIfAvailable(to: supplementCacheURL)
             try writeAtomic(data: repoSnapshotData, to: snapshotCacheURL)
             let stamp = decoded.updated_at ?? nowISO
-            let sourceText = (decoded.sources?.isEmpty == false)
-                ? "GitHub 仓库快照（\(decoded.sources!.joined(separator: " + "))）"
-                : "GitHub 仓库快照"
             return PricingSyncResult(
                 modelCount: decoded.models.count,
                 updatedAt: stamp,
-                sourceLabel: sourceText,
+                usedRepoSnapshot: true,
+                sources: decoded.sources ?? [],
                 updatedSupplement: updatedSupplement
             )
         }
@@ -72,7 +108,7 @@ public enum PricingSyncService {
 
         let (litellmData, modelsDevData) = await (litellmFetch, modelsDevFetch)
         guard litellmData != nil || modelsDevData != nil else {
-            throw PricingSyncError.networkFailed("GitHub 仓库与上游定价源（LiteLLM / models.dev）均无法访问，请检查网络或代理设置。")
+            throw PricingSyncError.allSourcesUnreachable
         }
 
         let built = try buildCompactSnapshot(
@@ -85,7 +121,8 @@ public enum PricingSyncService {
         return PricingSyncResult(
             modelCount: built.modelCount,
             updatedAt: built.updatedAt,
-            sourceLabel: built.sources.joined(separator: " + "),
+            usedRepoSnapshot: false,
+            sources: built.sources,
             updatedSupplement: updatedSupplement
         )
     }
@@ -167,7 +204,7 @@ public enum PricingSyncService {
         }
 
         guard models.count >= minimumModelCount else {
-            throw PricingSyncError.invalidCatalog("解析得到有效模型仅 \(models.count) 条（低于阈值 \(minimumModelCount)）")
+            throw PricingSyncError.invalidCatalog(count: models.count, minimum: minimumModelCount)
         }
 
         let updatedAt = isoTimestamp(now)

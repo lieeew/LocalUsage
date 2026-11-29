@@ -13,8 +13,11 @@ struct AccountCardView: View {
     var compact: Bool = false
     var onSelect: (() -> Void)? = nil
 
+    @Environment(\.appLanguage) private var language
     @State private var showCurve: Bool = false
     @State private var hoverAnchor: ChartHoverAnchor?
+
+    private var t: L10n { L10n(language) }
 
     private var hoveredPoint: DailyChartPoint? {
         guard let key = hoverAnchor?.dayKey else { return nil }
@@ -106,12 +109,11 @@ struct AccountCardView: View {
                     .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
-            .help(showCurve ? "切换为柱状图" : "切换为消耗曲线")
+            .help(showCurve ? t.switchToBarChart : t.switchToCurve)
         }
     }
 
     private var kpiGrid: some View {
-        let daysLabel = "Last \(summary.windowDays) days"
         let todayValue: String = {
             if summary.hasTodayCost || summary.hasWindowCost {
                 return UsageFormat.cost(summary.todayCostUSD, hasCost: true)
@@ -121,26 +123,26 @@ struct AccountCardView: View {
 
         let latestLabel: String = {
             if let key = summary.latestTokensDateKey, !summary.isLatestToday {
-                return "Latest tokens (\(DateUtils.shortMonthDay(fromDayKey: key)))"
+                return t.kpiLatestTokens(shortDate: DateUtils.shortMonthDay(fromDayKey: key))
             }
-            return "Latest tokens"
+            return t.kpiLatestTokens(shortDate: nil)
         }()
 
         return Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: compact ? 8 : 12) {
             GridRow {
                 kpiCell(
-                    label: summary.hasWindowCost ? "Today" : "Today tokens",
+                    label: summary.hasWindowCost ? t.kpiToday : t.kpiTodayTokens,
                     value: todayValue
                 )
                 kpiCell(
-                    label: "\(daysLabel) Cost",
+                    label: t.kpiWindowCost(days: summary.windowDays),
                     value: UsageFormat.cost(summary.windowCostUSD, hasCost: summary.hasWindowCost),
-                    mutedNote: summary.hasUnpricedModels ? (summary.hasWindowCost ? "+未定价" : "未定价") : nil
+                    mutedNote: summary.hasUnpricedModels ? t.unpricedNote(hasWindowCost: summary.hasWindowCost) : nil
                 )
             }
             GridRow {
                 kpiCell(
-                    label: "\(daysLabel) tokens",
+                    label: t.kpiWindowTokens(days: summary.windowDays),
                     value: UsageFormat.compactTokens(summary.windowTokens)
                 )
                 kpiCell(

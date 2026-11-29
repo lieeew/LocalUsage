@@ -9,10 +9,12 @@ enum ChartMetric: String, CaseIterable, Identifiable {
     case tokens = "tokens"
 
     var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .cost: return "费用 ($)"
-        case .tokens: return "Tokens"
+
+    func label(in language: AppLanguage) -> String {
+        switch (self, language) {
+        case (.cost, .zhHans): return "费用 ($)"
+        case (.cost, .en): return "Cost ($)"
+        case (.tokens, _): return "Tokens"
         }
     }
 }
@@ -24,12 +26,17 @@ enum CurveDisplayMode: String, CaseIterable, Identifiable {
     case barsOnly = "barsOnly"
 
     var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .barsAndCurve: return "柱+曲线"
-        case .dailyCurve: return "每日曲线"
-        case .cumulativeCurve: return "累计曲线"
-        case .barsOnly: return "柱状图"
+
+    func label(in language: AppLanguage) -> String {
+        switch (self, language) {
+        case (.barsAndCurve, .zhHans): return "柱+曲线"
+        case (.dailyCurve, .zhHans): return "每日曲线"
+        case (.cumulativeCurve, .zhHans): return "累计曲线"
+        case (.barsOnly, .zhHans): return "柱状图"
+        case (.barsAndCurve, .en): return "Bars + Curve"
+        case (.dailyCurve, .en): return "Daily"
+        case (.cumulativeCurve, .en): return "Cumulative"
+        case (.barsOnly, .en): return "Bars"
         }
     }
 }
@@ -61,10 +68,22 @@ final class UsageStore {
     var curveMode: CurveDisplayMode = .barsAndCurve
     var compareByAccount: Bool = false
     var selectedNav: DashboardNavItem = .overview
-    var statusMessage: String?
+    var statusNotice: StatusNotice?
     var launchAtLogin: Bool = false
     var isSyncingPricing: Bool = false
     var pricingMetadata: PricingCatalogMetadata = PricingCatalog.loadEffective().metadata
+
+    var language: AppLanguage {
+        config.language
+    }
+
+    var l10n: L10n {
+        L10n(config.language)
+    }
+
+    var statusMessage: String? {
+        statusNotice.map { l10n.statusText($0) }
+    }
 
     private let claudeScanner = ClaudeScanner()
     private let agyScanner = AntigravityScanner()
@@ -168,6 +187,10 @@ final class UsageStore {
 
     // MARK: - Config & Account CRUD
 
+    func saveConfigOnly() {
+        AccountConfigManager.save(config)
+    }
+
     func saveConfigAndRefresh() {
         AccountConfigManager.save(config)
         scheduleRefreshTimer()
@@ -185,18 +208,15 @@ final class UsageStore {
                 added += 1
             }
         }
-        statusMessage = added > 0 ? "新发现 \(added) 个本地目录" : "所有本地目录均已在列表中"
+        statusNotice = .rediscovered(added: added)
         saveConfigAndRefresh()
     }
 
     func addCustomSource(provider: ProviderKind) {
+        let t = l10n
         let panel = NSOpenPanel()
-        panel.title = "选择 \(provider.displayName) 数据目录"
-        panel.message = provider == .claude
-            ? "选择包含 projects/ 的 Claude 配置目录（如 ~/.claude-work）"
-            : provider == .antigravity
-            ? "选择包含 conversations/ 的 AGY 数据目录（如 ~/.gemini/antigravity-work）"
-            : "选择 Cursor 数据目录（如 ~/.cursor）"
+        panel.title = t.chooseDataDirTitle(provider: provider)
+        panel.message = t.chooseDataDirMessage(provider: provider)
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.showsHiddenFiles = true
@@ -205,7 +225,7 @@ final class UsageStore {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let stdPath = url.standardizedFileURL.path
         if config.sources.contains(where: { URL(fileURLWithPath: DateUtils.expandTilde($0.path)).standardizedFileURL.path == stdPath }) {
-            statusMessage = "该目录已存在于追踪列表中"
+            statusNotice = .directoryAlreadyTracked
             return
         }
 
@@ -219,7 +239,7 @@ final class UsageStore {
             isAutoDiscovered: false
         )
         config.sources.append(newSource)
-        statusMessage = "已添加 \(label)"
+        statusNotice = .addedSource(label: label)
         saveConfigAndRefresh()
     }
 
@@ -232,9 +252,10 @@ final class UsageStore {
     }
 
     func importCursorCSV() {
+        let t = l10n
         let panel = NSOpenPanel()
-        panel.title = "导入 Cursor Usage Events CSV"
-        panel.message = "选择从 Cursor Dashboard 手动导出的 CSV 文件（纯本地解析，不发送网络请求）"
+        panel.title = t.importCSVPanelTitle
+        panel.message = t.importCSVPanelMessage
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.commaSeparatedText, .plainText]
@@ -247,16 +268,16 @@ final class UsageStore {
                 let merged = try CursorCSVImporter.importAndMerge(csvURL: url)
                 totalRows = merged.count
             }
-            statusMessage = "已成功导入 Cursor CSV（累计缓存 \(totalRows) 条精确账单记录）"
+            statusNotice = .csvImported(totalRows: totalRows)
             Task { await refreshAll() }
         } catch {
-            statusMessage = "导入失败：\(error.localizedDescription)"
+            statusNotice = .csvImportFailed(error as? CursorCSVImportError, fallback: error.localizedDescription)
         }
     }
 
     func clearCursorCSVCache() {
         CursorCSVImporter.clearCache()
-        statusMessage = "已清空本地 Cursor CSV 账单缓存"
+        statusNotice = .csvCleared
         Task { await refreshAll() }
     }
 
@@ -284,18 +305,17 @@ final class UsageStore {
         do {
             let result = try await PricingSyncService.syncLatest()
             self.pricingMetadata = PricingCatalog.loadEffective(customRates: config.customRates).metadata
-            let supplementHint = result.updatedSupplement ? "（含补充别名表）" : ""
-            statusMessage = "已同步最新模型定价：共 \(result.modelCount) 个模型\(supplementHint)，来源：\(result.sourceLabel)"
+            statusNotice = .pricingSynced(result)
             await refreshAll()
         } catch {
-            statusMessage = "定价更新失败：\(error.localizedDescription)"
+            statusNotice = .pricingSyncFailed(error as? PricingSyncError, fallback: error.localizedDescription)
         }
     }
 
     func resetCachedPricing() {
         PricingSyncService.clearCache()
         self.pricingMetadata = PricingCatalog.loadEffective(customRates: config.customRates).metadata
-        statusMessage = "已恢复使用内置模型定价快照"
+        statusNotice = .pricingReset
         Task { await refreshAll() }
     }
 
@@ -308,7 +328,7 @@ final class UsageStore {
             }
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
         } catch {
-            statusMessage = "开机自启设置仅在打包为 .app 后生效：\(error.localizedDescription)"
+            statusNotice = .launchAtLoginFailed(error.localizedDescription)
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }
     }

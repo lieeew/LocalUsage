@@ -35,16 +35,24 @@ public struct CursorCSVRow: Codable, Hashable, Sendable {
     }
 }
 
-public enum CursorCSVImportError: LocalizedError {
+public enum CursorCSVImportError: LocalizedError, Sendable {
     case emptyFile
     case missingColumn(String)
 
     public var errorDescription: String? {
-        switch self {
-        case .emptyFile:
+        localizedMessage(language: .systemDefault())
+    }
+
+    public func localizedMessage(language: AppLanguage) -> String {
+        switch (self, language) {
+        case (.emptyFile, .zhHans):
             return "CSV 文件为空或无法读取。"
-        case .missingColumn(let col):
+        case (.emptyFile, .en):
+            return "The CSV file is empty or unreadable."
+        case (.missingColumn(let col), .zhHans):
             return "CSV 缺少必需列：\(col)。请确认是从 Cursor Dashboard 导出的 Usage Events CSV。"
+        case (.missingColumn(let col), .en):
+            return "CSV is missing required column: \(col). Please make sure it was exported from Cursor Dashboard Usage Events."
         }
     }
 }

@@ -47,7 +47,7 @@ public final class ClaudeScanner: @unchecked Sendable {
                 dailyByDate: [:],
                 scannedAt: Date(),
                 scanDurationMs: elapsedMs(since: started),
-                warning: FileManager.default.fileExists(atPath: projectsURL.path) ? nil : "未找到 projects 日志目录"
+                warning: FileManager.default.fileExists(atPath: projectsURL.path) ? nil : .missingProjectsDirectory
             )
         }
 

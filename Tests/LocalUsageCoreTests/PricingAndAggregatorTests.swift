@@ -160,4 +160,80 @@ struct PricingAndAggregatorTests {
 
         #expect(DateUtils.resolveChartDayKey(for: midday, orderedDayKeys: [], calendar: cal) == nil)
     }
+
+    @Test("AppLanguage system default detection and AppConfig language persistence")
+    func appLanguageAndConfigPersistence() throws {
+        #expect(AppLanguage.systemDefault(preferredLanguages: ["zh-Hans-CN", "en-US"]) == .zhHans)
+        #expect(AppLanguage.systemDefault(preferredLanguages: ["zh-Hant-TW"]) == .zhHans)
+        #expect(AppLanguage.systemDefault(preferredLanguages: ["en-US", "zh-Hans-CN"]) == .en)
+        #expect(AppLanguage.systemDefault(preferredLanguages: ["ja-JP"]) == .en)
+        #expect(AppLanguage.systemDefault(preferredLanguages: []) == .en)
+
+        // Legacy config without "language" field decodes gracefully.
+        let legacyJSON = """
+        {
+          "refreshIntervalSeconds": 90,
+          "sources": [],
+          "customRates": []
+        }
+        """.data(using: .utf8)!
+        let decodedLegacy = try JSONDecoder().decode(AppConfig.self, from: legacyJSON)
+        #expect(decodedLegacy.language == AppLanguage.systemDefault())
+
+        // Invalid language string falls back gracefully instead of throwing.
+        let invalidLangJSON = """
+        {
+          "language": "fr-FR",
+          "refreshIntervalSeconds": 60,
+          "sources": [],
+          "customRates": []
+        }
+        """.data(using: .utf8)!
+        let decodedInvalid = try JSONDecoder().decode(AppConfig.self, from: invalidLangJSON)
+        #expect(decodedInvalid.language == AppLanguage.systemDefault())
+
+        // Round-trip preserves explicit language selections.
+        for lang in AppLanguage.allCases {
+            let cfg = AppConfig(sources: [], refreshIntervalSeconds: 60, customRates: [], language: lang)
+            let encoded = try JSONEncoder().encode(cfg)
+            let roundTripped = try JSONDecoder().decode(AppConfig.self, from: encoded)
+            #expect(roundTripped.language == lang)
+        }
+    }
+
+    @Test("Localized badges, warnings, and errors provide English and Chinese strings")
+    func localizedCoreStrings() {
+        for acc in [DataAccuracy.exactLocalLog, .estimatedOffline, .importedCSV, .hybridOfflineAndCSV] {
+            let en = acc.badgeLabel(language: .en)
+            let zh = acc.badgeLabel(language: .zhHans)
+            #expect(!en.isEmpty)
+            #expect(!zh.isEmpty)
+            #expect(en != zh)
+        }
+
+        let warnings: [SourceWarning] = [.missingProjectsDirectory, .missingConversationsDirectory]
+        for w in warnings {
+            #expect(w.message(language: .en) != w.message(language: .zhHans))
+        }
+
+        let csvErr = CursorCSVImportError.missingColumn("Date")
+        #expect(csvErr.localizedMessage(language: .en).contains("Date"))
+        #expect(csvErr.localizedMessage(language: .zhHans).contains("Date"))
+        #expect(csvErr.localizedMessage(language: .en) != csvErr.localizedMessage(language: .zhHans))
+
+        let syncErr = PricingSyncError.invalidCatalog(count: 10, minimum: 500)
+        #expect(syncErr.localizedMessage(language: .en).contains("10"))
+        #expect(syncErr.localizedMessage(language: .zhHans).contains("500"))
+        #expect(syncErr.localizedMessage(language: .en) != syncErr.localizedMessage(language: .zhHans))
+
+        let syncResult = PricingSyncResult(
+            modelCount: 1200,
+            updatedAt: "2026-11-29T00:00:00Z",
+            usedRepoSnapshot: true,
+            sources: ["LiteLLM", "models.dev"],
+            updatedSupplement: true
+        )
+        #expect(syncResult.formattedSourceLabel(language: .en).contains("GitHub repo snapshot"))
+        #expect(syncResult.formattedSourceLabel(language: .zhHans).contains("GitHub 仓库快照"))
+    }
 }

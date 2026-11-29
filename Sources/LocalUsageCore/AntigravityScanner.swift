@@ -44,7 +44,7 @@ public final class AntigravityScanner: @unchecked Sendable {
                 dailyByDate: [:],
                 scannedAt: Date(),
                 scanDurationMs: elapsedMs(since: started),
-                warning: FileManager.default.fileExists(atPath: convDir.path) ? nil : "未找到 conversations 数据库目录"
+                warning: FileManager.default.fileExists(atPath: convDir.path) ? nil : .missingConversationsDirectory
             )
         }
 

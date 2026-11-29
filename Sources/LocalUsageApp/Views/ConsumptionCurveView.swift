@@ -12,8 +12,11 @@ struct ConsumptionCurveView: View {
     @Binding var mode: CurveDisplayMode
     @Binding var compareByAccount: Bool
 
+    @Environment(\.appLanguage) private var language
     @State private var hoverAnchor: ChartHoverAnchor?
     @State private var hiddenSourceIds: Set<String> = []
+
+    private var t: L10n { L10n(language) }
 
     private var distinctSources: [(id: String, name: String, color: Color)] {
         var seen = Set<String>()
@@ -94,11 +97,11 @@ struct ConsumptionCurveView: View {
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Text("消耗曲线")
+                Text(t.consumptionCurveTitle)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                 if metric == .cost && !summary.hasWindowCost && !compareByAccount {
-                    Text("暂无定价，自动显示 Token")
+                    Text(t.unpricedShowingTokens)
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Color.orange.opacity(0.92))
                         .padding(.horizontal, 6)
@@ -117,25 +120,25 @@ struct ConsumptionCurveView: View {
     private var controlsCluster: some View {
         HStack(spacing: 10) {
             if allowAccountComparison {
-                Toggle("按账号对比", isOn: $compareByAccount)
+                Toggle(t.compareByAccount, isOn: $compareByAccount)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .foregroundStyle(.white.opacity(0.85))
                     .fixedSize()
             }
 
-            Picker("模式", selection: $mode) {
+            Picker(t.chartModeLabel, selection: $mode) {
                 ForEach(CurveDisplayMode.allCases) { m in
-                    Text(m.label).tag(m)
+                    Text(m.label(in: language)).tag(m)
                 }
             }
             .labelsHidden()
             .pickerStyle(.segmented)
             .fixedSize()
 
-            Picker("指标", selection: $metric) {
+            Picker(t.chartMetricLabel, selection: $metric) {
                 ForEach(ChartMetric.allCases) { item in
-                    Text(item.label).tag(item)
+                    Text(item.label(in: language)).tag(item)
                 }
             }
             .labelsHidden()
@@ -145,12 +148,7 @@ struct ConsumptionCurveView: View {
     }
 
     private var modeSubtitle: String {
-        switch mode {
-        case .barsAndCurve: return "每日消耗柱状 + 平滑趋势曲线（悬停查看单日明细）"
-        case .dailyCurve: return "每日平滑消耗曲线（悬停查看单日明细）"
-        case .cumulativeCurve: return "周期内累计消耗爬坡曲线，直观反映消耗速率"
-        case .barsOnly: return "连续 \(summary.windowDays) 天每日柱状统计"
-        }
+        t.curveSubtitle(mode: mode, windowDays: summary.windowDays)
     }
 
     private var legendBar: some View {
@@ -293,12 +291,12 @@ struct ConsumptionCurveView: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if mode == .cumulativeCurve {
-                    Text("累计 \(effectiveMetric == .cost ? UsageFormat.cost(hp.cumulativeCostUSD) : UsageFormat.compactTokens(hp.cumulativeTokens))")
+                    Text(t.tooltipCumulative(effectiveMetric == .cost ? UsageFormat.cost(hp.cumulativeCostUSD) : UsageFormat.compactTokens(hp.cumulativeTokens)))
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Color.mint)
                         .lineLimit(1)
                 } else if hp.requestCount > 0 {
-                    Text("\(hp.requestCount) 次")
+                    Text(t.tooltipRequests(hp.requestCount))
                         .font(.system(size: 10.5).monospacedDigit())
                         .foregroundStyle(BrandPalette.labelMuted)
                         .lineLimit(1)
@@ -374,7 +372,7 @@ struct ConsumptionCurveView: View {
             }
 
             if rows.isEmpty {
-                Text("当日无用量记录")
+                Text(t.tooltipNoUsage)
                     .font(.system(size: 10.5))
                     .foregroundStyle(BrandPalette.labelMuted)
             } else {

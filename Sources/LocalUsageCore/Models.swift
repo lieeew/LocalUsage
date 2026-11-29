@@ -24,6 +24,34 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 }
 
+public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
+    case en = "en"
+    case zhHans = "zh-Hans"
+
+    public var id: String { rawValue }
+
+    public var nativeDisplayName: String {
+        switch self {
+        case .en: return "English"
+        case .zhHans: return "中文"
+        }
+    }
+
+    public var locale: Locale {
+        switch self {
+        case .en: return Locale(identifier: "en_US")
+        case .zhHans: return Locale(identifier: "zh_Hans_CN")
+        }
+    }
+
+    public static func systemDefault(preferredLanguages: [String] = Locale.preferredLanguages) -> AppLanguage {
+        if let first = preferredLanguages.first?.lowercased(), first.hasPrefix("zh") {
+            return .zhHans
+        }
+        return .en
+    }
+}
+
 public enum DataAccuracy: String, Codable, Sendable {
     case exactLocalLog
     case estimatedOffline
@@ -31,11 +59,19 @@ public enum DataAccuracy: String, Codable, Sendable {
     case hybridOfflineAndCSV
 
     public var badgeLabel: String {
-        switch self {
-        case .exactLocalLog: return "本地精确"
-        case .estimatedOffline: return "离线估算"
-        case .importedCSV: return "CSV 账单"
-        case .hybridOfflineAndCSV: return "CSV + 离线"
+        badgeLabel(language: .systemDefault())
+    }
+
+    public func badgeLabel(language: AppLanguage) -> String {
+        switch (self, language) {
+        case (.exactLocalLog, .zhHans): return "本地精确"
+        case (.estimatedOffline, .zhHans): return "离线估算"
+        case (.importedCSV, .zhHans): return "CSV 账单"
+        case (.hybridOfflineAndCSV, .zhHans): return "CSV + 离线"
+        case (.exactLocalLog, .en): return "Exact Local"
+        case (.estimatedOffline, .en): return "Offline Est."
+        case (.importedCSV, .en): return "CSV Billing"
+        case (.hybridOfflineAndCSV, .en): return "CSV + Offline"
         }
     }
 }
@@ -287,6 +323,27 @@ public struct CursorOfflineExtras: Codable, Hashable, Sendable {
     }
 }
 
+public enum SourceWarning: Hashable, Sendable {
+    case missingProjectsDirectory
+    case missingConversationsDirectory
+    case custom(String)
+
+    public func message(language: AppLanguage) -> String {
+        switch (self, language) {
+        case (.missingProjectsDirectory, .zhHans):
+            return "未找到 projects 日志目录"
+        case (.missingProjectsDirectory, .en):
+            return "projects log directory not found"
+        case (.missingConversationsDirectory, .zhHans):
+            return "未找到 conversations 数据库目录"
+        case (.missingConversationsDirectory, .en):
+            return "conversations database directory not found"
+        case (.custom(let text), _):
+            return text
+        }
+    }
+}
+
 public struct SourceUsageSnapshot: Identifiable, Hashable, Sendable {
     public var id: String { source.id }
     public var source: TrackedSource
@@ -295,7 +352,7 @@ public struct SourceUsageSnapshot: Identifiable, Hashable, Sendable {
     public var cursorExtras: CursorOfflineExtras?
     public var scannedAt: Date
     public var scanDurationMs: Int
-    public var warning: String?
+    public var warning: SourceWarning?
 
     public init(
         source: TrackedSource,
@@ -304,7 +361,7 @@ public struct SourceUsageSnapshot: Identifiable, Hashable, Sendable {
         cursorExtras: CursorOfflineExtras? = nil,
         scannedAt: Date = Date(),
         scanDurationMs: Int = 0,
-        warning: String? = nil
+        warning: SourceWarning? = nil
     ) {
         self.source = source
         self.accuracy = accuracy
@@ -343,21 +400,25 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var sources: [TrackedSource]
     public var refreshIntervalSeconds: Int
     public var customRates: [CustomModelRate]
+    public var language: AppLanguage
 
     enum CodingKeys: String, CodingKey {
         case sources
         case refreshIntervalSeconds
         case customRates
+        case language
     }
 
     public init(
         sources: [TrackedSource] = [],
         refreshIntervalSeconds: Int = 60,
-        customRates: [CustomModelRate] = []
+        customRates: [CustomModelRate] = [],
+        language: AppLanguage = .systemDefault()
     ) {
         self.sources = sources
         self.refreshIntervalSeconds = refreshIntervalSeconds
         self.customRates = customRates
+        self.language = language
     }
 
     public init(from decoder: Decoder) throws {
@@ -365,5 +426,6 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.sources = try container.decodeIfPresent([TrackedSource].self, forKey: .sources) ?? []
         self.refreshIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .refreshIntervalSeconds) ?? 60
         self.customRates = try container.decodeIfPresent([CustomModelRate].self, forKey: .customRates) ?? []
+        self.language = (try? container.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? .systemDefault()
     }
 }

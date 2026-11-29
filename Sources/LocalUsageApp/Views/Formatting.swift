@@ -48,13 +48,13 @@ enum UsageFormat {
         intFormatter.string(from: NSNumber(value: count)) ?? "\(count)"
     }
 
-    static func relativeTime(_ date: Date?) -> String {
-        guard let date else { return "未刷新" }
+    static func relativeTime(_ date: Date?, language: AppLanguage = .systemDefault()) -> String {
+        guard let date else { return language == .zhHans ? "未刷新" : "Not refreshed" }
         let sec = Int(Date().timeIntervalSince(date))
-        if sec < 5 { return "刚刚" }
-        if sec < 60 { return "\(sec)秒前" }
+        if sec < 5 { return language == .zhHans ? "刚刚" : "Just now" }
+        if sec < 60 { return language == .zhHans ? "\(sec)秒前" : "\(sec)s ago" }
         let min = sec / 60
-        if min < 60 { return "\(min)分钟前" }
+        if min < 60 { return language == .zhHans ? "\(min)分钟前" : "\(min)m ago" }
         let df = DateFormatter()
         df.dateFormat = "HH:mm"
         return df.string(from: date)

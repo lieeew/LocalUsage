@@ -1,0 +1,349 @@
+import SwiftUI
+import LocalUsageCore
+
+private struct AppLanguageKey: EnvironmentKey {
+    static let defaultValue: AppLanguage = .systemDefault()
+}
+
+extension EnvironmentValues {
+    var appLanguage: AppLanguage {
+        get { self[AppLanguageKey.self] }
+        set { self[AppLanguageKey.self] = newValue }
+    }
+}
+
+enum StatusNotice: Equatable {
+    case rediscovered(added: Int)
+    case directoryAlreadyTracked
+    case addedSource(label: String)
+    case csvImported(totalRows: Int)
+    case csvImportFailed(CursorCSVImportError?, fallback: String)
+    case csvCleared
+    case pricingSynced(PricingSyncResult)
+    case pricingSyncFailed(PricingSyncError?, fallback: String)
+    case pricingReset
+    case launchAtLoginFailed(String)
+
+    static func == (lhs: StatusNotice, rhs: StatusNotice) -> Bool {
+        switch (lhs, rhs) {
+        case (.rediscovered(let a), .rediscovered(let b)): return a == b
+        case (.directoryAlreadyTracked, .directoryAlreadyTracked): return true
+        case (.addedSource(let a), .addedSource(let b)): return a == b
+        case (.csvImported(let a), .csvImported(let b)): return a == b
+        case (.csvImportFailed(_, let a), .csvImportFailed(_, let b)): return a == b
+        case (.csvCleared, .csvCleared): return true
+        case (.pricingSynced(let a), .pricingSynced(let b)): return a == b
+        case (.pricingSyncFailed(_, let a), .pricingSyncFailed(_, let b)): return a == b
+        case (.pricingReset, .pricingReset): return true
+        case (.launchAtLoginFailed(let a), .launchAtLoginFailed(let b)): return a == b
+        default: return false
+        }
+    }
+}
+
+struct L10n {
+    let language: AppLanguage
+
+    init(_ language: AppLanguage) {
+        self.language = language
+    }
+
+    private func t(_ en: String, _ zh: String) -> String {
+        language == .zhHans ? zh : en
+    }
+
+    // MARK: - Sidebar
+
+    var sidebarOverview: String { t("Overview", "概览") }
+    var sidebarAllSources: String { t("All Sources", "全部汇总") }
+    var sidebarClaudeAccounts: String { t("Claude Accounts", "Claude 账号") }
+    var sidebarAntigravity: String { "Antigravity (AGY)" }
+    var sidebarCursor: String { "Cursor" }
+    var sidebarPreferences: String { t("Preferences", "配置") }
+    var sidebarSettings: String { t("Settings & Sources", "设置与数据源") }
+
+    // MARK: - Overview & Source Detail
+
+    var sourceUnavailable: String { t("Source disabled or scanning", "数据源未启用或正在扫描") }
+    var overviewTitle: String { t("Usage Overview", "全部用量总览") }
+
+    func overviewSubtitle(sourceCount: Int) -> String {
+        if language == .zhHans {
+            return "本地只读扫描 · \(sourceCount) 个账号/目录 · 默认离线"
+        }
+        let unit = sourceCount == 1 ? "source" : "sources"
+        return "Read-only local scan · \(sourceCount) \(unit) · Offline by default"
+    }
+
+    var totalConsumptionTitle: String { t("Total Consumption", "总消耗汇总") }
+    var totalConsumptionSubtitle: String {
+        t("Combined across all enabled Claude, AGY & Cursor sources", "合并全部启用的 Claude / AGY / Cursor 数据源")
+    }
+    var localOfflineBadge: String { t("Local Offline", "本地离线") }
+    var accountsAndDirectoriesHeading: String { t("Accounts & Directories", "各账号与目录明细") }
+
+    func sourceDetailSubtitle(path: String, badge: String, durationMs: Int) -> String {
+        if language == .zhHans {
+            return "\(path) · \(badge) · 耗时 \(durationMs)ms"
+        }
+        return "\(path) · \(badge) · \(durationMs)ms"
+    }
+
+    // MARK: - Top Action Bar
+
+    var rangeLabel: String { t("Range", "周期") }
+    func rangeDays(_ days: Int) -> String {
+        language == .zhHans ? "\(days) 天" : "\(days)d"
+    }
+    var refreshButton: String { t("Refresh", "刷新") }
+
+    // MARK: - Account Card
+
+    var switchToBarChart: String { t("Switch to Bar Chart", "切换为柱状图") }
+    var switchToCurve: String { t("Switch to Consumption Curve", "切换为消耗曲线") }
+    var kpiToday: String { t("Today", "今日") }
+    var kpiTodayTokens: String { t("Today tokens", "今日 Token") }
+
+    func kpiWindowCost(days: Int) -> String {
+        language == .zhHans ? "近 \(days) 天费用" : "Last \(days) days Cost"
+    }
+
+    func kpiWindowTokens(days: Int) -> String {
+        language == .zhHans ? "近 \(days) 天 Token" : "Last \(days) days tokens"
+    }
+
+    func kpiLatestTokens(shortDate: String?) -> String {
+        if let shortDate {
+            return language == .zhHans ? "最近活跃 Token (\(shortDate))" : "Latest tokens (\(shortDate))"
+        }
+        return t("Latest tokens", "最近活跃 Token")
+    }
+
+    func unpricedNote(hasWindowCost: Bool) -> String {
+        if hasWindowCost {
+            return t("+unpriced", "+未定价")
+        }
+        return t("unpriced", "未定价")
+    }
+
+    // MARK: - Consumption Curve
+
+    var consumptionCurveTitle: String { t("Consumption Curve", "消耗曲线") }
+    var unpricedShowingTokens: String { t("Unpriced — showing tokens", "暂无定价，自动显示 Token") }
+    var compareByAccount: String { t("Compare by Account", "按账号对比") }
+    var chartModeLabel: String { t("Mode", "模式") }
+    var chartMetricLabel: String { t("Metric", "指标") }
+
+    func curveSubtitle(mode: CurveDisplayMode, windowDays: Int) -> String {
+        switch mode {
+        case .barsAndCurve:
+            return t("Daily bars + smooth trend curve (hover for daily details)", "每日消耗柱状 + 平滑趋势曲线（悬停查看单日明细）")
+        case .dailyCurve:
+            return t("Smooth daily consumption curve (hover for daily details)", "每日平滑消耗曲线（悬停查看单日明细）")
+        case .cumulativeCurve:
+            return t("Cumulative burn curve showing spend velocity over time", "周期内累计消耗爬坡曲线，直观反映消耗速率")
+        case .barsOnly:
+            return language == .zhHans
+                ? "连续 \(windowDays) 天每日柱状统计"
+                : "Daily bar breakdown over the last \(windowDays) days"
+        }
+    }
+
+    func tooltipCumulative(_ value: String) -> String {
+        language == .zhHans ? "累计 \(value)" : "Cumulative \(value)"
+    }
+
+    func tooltipRequests(_ count: Int) -> String {
+        if language == .zhHans {
+            return "\(count) 次"
+        }
+        return count == 1 ? "1 req" : "\(count) reqs"
+    }
+
+    var tooltipNoUsage: String { t("No usage recorded", "当日无用量记录") }
+
+    // MARK: - Token Composition & Model Breakdown
+
+    func tokenCompositionTitle(days: Int) -> String {
+        language == .zhHans ? "Token 构成（近 \(days) 天）" : "Token Composition (Last \(days) days)"
+    }
+
+    func totalRequestsSessions(_ formatted: String) -> String {
+        language == .zhHans ? "共 \(formatted) 次请求/会话" : "\(formatted) requests / sessions"
+    }
+
+    var modelBreakdownTitle: String { t("Model Breakdown", "按模型用量明细") }
+    var configureUnpricedRates: String { t("Set custom rates →", "配置未定价模型单价 →") }
+    var noModelsInRange: String { t("No model usage in the selected range", "所选周期内暂无模型记录") }
+    var tableHeaderModel: String { t("Model", "模型") }
+    var tableHeaderReqs: String { t("Reqs", "请求") }
+    var unpricedBadge: String { t("Unpriced", "未定价") }
+
+    // MARK: - Cursor Offline Panel
+
+    var cursorPanelTitle: String { t("Cursor Local Activity & Optional CSV Billing", "Cursor 本地活动与可选 CSV 账单") }
+    var cursorPanelSubtitle: String {
+        t(
+            "Cursor does not store official billing tokens locally; data below comes from ai-code-tracking.db, state.vscdb index, and optional local CSV imports",
+            "Cursor 本地不保存官方计费 Token；以下来自本地 ai-code-tracking.db、state.vscdb 索引与本地导入 CSV"
+        )
+    }
+    var importCursorCSVButton: String { t("Import Cursor CSV...", "导入 Cursor CSV...") }
+    var cursorStatSessions: String { t("Local Sessions", "本地会话数") }
+    var cursorStatRequests: String { t("AI Code Requests", "AI 代码生成请求") }
+    var cursorStatAcceptedLines: String { t("Accepted AI Lines", "AI 采纳代码行") }
+    var cursorStatCommitAIShare: String { t("Commit AI Share", "Commit AI 占比") }
+
+    func cursorImportedCSVBanner(rows: Int, range: String) -> String {
+        if language == .zhHans {
+            return "已导入 Cursor 官方 CSV：\(rows) 条记录（\(range)），对应日期已自动切换为精确计费数据。"
+        }
+        return "Imported official Cursor CSV: \(rows) records (\(range)). Matching dates automatically use exact billing data."
+    }
+
+    var clearCSVButton: String { t("Clear CSV", "清空 CSV") }
+    var cursorDailyLinesChartTitle: String { t("Daily Accepted AI Lines (Tab + Composer)", "每日 AI 采纳代码行数（Tab + Composer）") }
+
+    // MARK: - Settings
+
+    var settingsTitle: String { t("Settings & Multi-Account Directories", "设置与多账号目录管理") }
+    var settingsSubtitle: String {
+        t(
+            "All usage data is scanned locally; pricing uses the local snapshot by default and only fetches online when updated manually",
+            "全部用量数据仅在本机扫描分析；定价默认使用本地快照，仅在手动点击更新定价时联网拉取"
+        )
+    }
+    var dismissButton: String { t("Dismiss", "关闭") }
+
+    var generalSectionTitle: String { t("General", "常规") }
+    var languageLabel: String { t("Language", "界面语言") }
+    var refreshIntervalLabel: String { t("Auto-Refresh Interval", "自动刷新频率") }
+    var every30Seconds: String { t("Every 30 seconds", "每 30 秒") }
+    var every60Seconds: String { t("Every 60 seconds", "每 60 秒") }
+    var every5Minutes: String { t("Every 5 minutes", "每 5 分钟") }
+    var manualOnly: String { t("Manual only", "仅手动刷新") }
+    var launchAtLoginLabel: String { t("Launch LocalUsage at macOS login", "登录 macOS 时自动启动 LocalUsage") }
+
+    var sourcesSectionTitle: String { t("Accounts & Local Directories (Claude / AGY / Cursor)", "账号与本地目录（Claude / AGY / Cursor）") }
+    var addClaudeDir: String { t("Add Claude Directory", "添加 Claude 目录") }
+    var addAGYDir: String { t("Add AGY Directory", "添加 AGY 目录") }
+    var rediscoverButton: String { t("Re-scan Defaults", "重新自动发现") }
+    var displayNamePlaceholder: String { t("Display Name", "显示名称") }
+    var showInFinderHelp: String { t("Show in Finder", "在 Finder 中打开目录") }
+    var removeCustomDirHelp: String { t("Remove custom directory", "移除此自定义目录") }
+
+    var cursorCSVSectionTitle: String { t("Cursor Offline CSV Billing Import (Optional)", "Cursor 离线 CSV 账单导入（可选）") }
+    var cursorCSVDesc1: String {
+        t(
+            "Export Usage Events CSV from the Cursor Dashboard and import it locally here for exact billing costs and tokens.",
+            "从 Cursor 官网 Dashboard 导出 Usage Events CSV 后，可在此本地导入以获得精确账单费用与 Token。"
+        )
+    }
+    var cursorCSVDesc2: String {
+        t(
+            "Supports repeated incremental imports with automatic deduplication, 100% offline.",
+            "支持多次增量导入，自动去重合并，全程不发网络请求。"
+        )
+    }
+    var importCSVShortButton: String { t("Import CSV...", "导入 CSV...") }
+    var clearCacheButton: String { t("Clear Cache", "清空缓存") }
+
+    var onlinePricingSectionTitle: String { t("Online Model Pricing Sync (On-Demand)", "在线模型定价同步（按需手动更新）") }
+    var pricingModeCached: String { t("Local online cache", "本地在线缓存") }
+    var pricingModeBundled: String { t("Bundled snapshot", "内置随包快照") }
+    var pricingUpdatedBundledFallback: String { t("Bundled baseline", "内置基线版本") }
+
+    func pricingStatusLine(mode: String, modelCount: Int, sources: String) -> String {
+        if language == .zhHans {
+            return "当前状态：\(mode) · 收录 \(modelCount) 个模型（\(sources)）"
+        }
+        return "Status: \(mode) · \(modelCount) models (\(sources))"
+    }
+
+    func pricingSnapshotLine(updated: String) -> String {
+        if language == .zhHans {
+            return "快照时间：\(updated) · 平时严格离线扫描，仅在点击右侧按钮时拉取 GitHub Action 每日聚合的 LiteLLM + models.dev 最新价格"
+        }
+        return "Snapshot: \(updated) · Strictly offline during scans; only fetches the daily LiteLLM + models.dev snapshot when clicked"
+    }
+
+    var updatingPricing: String { t("Updating...", "更新中...") }
+    var updatePricingButton: String { t("Update Pricing", "立即更新定价") }
+    var resetPricingButton: String { t("Reset to Bundled", "恢复内置默认") }
+
+    var customPricingSectionTitle: String { t("Custom Local Model Rates (USD / 1M Tokens)", "自定义模型本地单价（USD / 百万 Token）") }
+    var customPricingDesc: String {
+        t(
+            "Set local reference rates for new or unpriced models (e.g. gemini-4-neon, gemini-4-hydrogen) to include them in cost cards and curves.",
+            "为尚未公开定价的新模型（如 gemini-4-neon、gemini-4-hydrogen）设置本地参考单价后，将自动计入费用卡片与费用消耗曲线。"
+        )
+    }
+    var unpricedModelsFound: String { t("Unpriced models found:", "已发现未定价模型：") }
+    var modelNamePlaceholder: String { t("Model name (e.g. gemini-4-neon)", "模型名 (如 gemini-4-neon)") }
+    var saveRateButton: String { t("Save Rate", "保存单价") }
+
+    // MARK: - Open Panels & Status Notices
+
+    func chooseDataDirTitle(provider: ProviderKind) -> String {
+        language == .zhHans ? "选择 \(provider.displayName) 数据目录" : "Select \(provider.displayName) Data Directory"
+    }
+
+    func chooseDataDirMessage(provider: ProviderKind) -> String {
+        switch provider {
+        case .claude:
+            return t("Select a Claude config directory containing projects/ (e.g. ~/.claude-work)", "选择包含 projects/ 的 Claude 配置目录（如 ~/.claude-work）")
+        case .antigravity:
+            return t("Select an AGY data directory containing conversations/ (e.g. ~/.gemini/antigravity-work)", "选择包含 conversations/ 的 AGY 数据目录（如 ~/.gemini/antigravity-work）")
+        case .cursor:
+            return t("Select a Cursor data directory (e.g. ~/.cursor)", "选择 Cursor 数据目录（如 ~/.cursor）")
+        }
+    }
+
+    var importCSVPanelTitle: String { t("Import Cursor Usage Events CSV", "导入 Cursor Usage Events CSV") }
+    var importCSVPanelMessage: String {
+        t(
+            "Select CSV files manually exported from Cursor Dashboard (parsed locally with zero network requests)",
+            "选择从 Cursor Dashboard 手动导出的 CSV 文件（纯本地解析，不发送网络请求）"
+        )
+    }
+
+    func statusText(_ notice: StatusNotice) -> String {
+        switch notice {
+        case .rediscovered(let added):
+            if added > 0 {
+                return language == .zhHans ? "新发现 \(added) 个本地目录" : "Discovered \(added) new local \(added == 1 ? "directory" : "directories")"
+            }
+            return t("All default local directories are already listed", "所有本地目录均已在列表中")
+        case .directoryAlreadyTracked:
+            return t("This directory is already in the tracked list", "该目录已存在于追踪列表中")
+        case .addedSource(let label):
+            return language == .zhHans ? "已添加 \(label)" : "Added \(label)"
+        case .csvImported(let totalRows):
+            return language == .zhHans
+                ? "已成功导入 Cursor CSV（累计缓存 \(totalRows) 条精确账单记录）"
+                : "Imported Cursor CSV successfully (\(totalRows) cached billing records)"
+        case .csvImportFailed(let err, let fallback):
+            let detail = err?.localizedMessage(language: language) ?? fallback
+            return language == .zhHans ? "导入失败：\(detail)" : "Import failed: \(detail)"
+        case .csvCleared:
+            return t("Cleared local Cursor CSV billing cache", "已清空本地 Cursor CSV 账单缓存")
+        case .pricingSynced(let result):
+            let sourceText = result.formattedSourceLabel(language: language)
+            if language == .zhHans {
+                let supplementHint = result.updatedSupplement ? "（含补充别名表）" : ""
+                return "已同步最新模型定价：共 \(result.modelCount) 个模型\(supplementHint)，来源：\(sourceText)"
+            }
+            let supplementHint = result.updatedSupplement ? " (+ alias supplement)" : ""
+            return "Synced latest model pricing: \(result.modelCount) models\(supplementHint), source: \(sourceText)"
+        case .pricingSyncFailed(let err, let fallback):
+            let detail = err?.localizedMessage(language: language) ?? fallback
+            return language == .zhHans ? "定价更新失败：\(detail)" : "Pricing sync failed: \(detail)"
+        case .pricingReset:
+            return t("Restored bundled model pricing snapshot", "已恢复使用内置模型定价快照")
+        case .launchAtLoginFailed(let detail):
+            return language == .zhHans
+                ? "开机自启设置仅在打包为 .app 后生效：\(detail)"
+                : "Launch at login only takes effect when packaged as a .app bundle: \(detail)"
+        }
+    }
+}
