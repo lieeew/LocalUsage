@@ -264,6 +264,16 @@ struct L10n {
     var every5Minutes: String { t("Every 5 minutes", "每 5 分钟") }
     var manualOnly: String { t("Manual only", "仅手动刷新") }
     var showMenuBarLabel: String { t("Show today's usage in the menu bar", "在菜单栏显示今日用量") }
+    var appearanceLabel: String { t("Appearance", "外观") }
+
+    func appearanceName(_ appearance: AppAppearance) -> String {
+        switch appearance {
+        case .system: return t("System", "跟随系统")
+        case .light: return t("Light", "浅色")
+        case .dark: return t("Dark", "深色")
+        }
+    }
+
     var launchAtLoginLabel: String { t("Launch LocalUsage at macOS login", "登录 macOS 时自动启动 LocalUsage") }
 
     var sourcesSectionTitle: String { t("Accounts & Local Directories (Claude / AGY / Cursor)", "账号与本地目录（Claude / AGY / Cursor）") }

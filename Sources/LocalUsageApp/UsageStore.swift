@@ -440,6 +440,14 @@ final class UsageStore {
         }
     }
 
+    func applyAppearance() {
+        switch config.appearance {
+        case .system: NSApp?.appearance = nil
+        case .light: NSApp?.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp?.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
     private func scheduleRefreshTimer() {
         refreshTimer?.invalidate()
         refreshTimer = nil

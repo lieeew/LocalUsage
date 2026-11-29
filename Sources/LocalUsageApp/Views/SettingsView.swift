@@ -150,6 +150,26 @@ struct SettingsView: View {
                 Divider().overlay(BrandPalette.ink(0.06))
 
                 HStack {
+                    Text(t.appearanceLabel)
+                        .font(.system(size: 13))
+                        .foregroundStyle(BrandPalette.textPrimary)
+                    Spacer()
+                    Picker(t.appearanceLabel, selection: $store.config.appearance) {
+                        ForEach(AppAppearance.allCases) { appearance in
+                            Text(t.appearanceName(appearance)).tag(appearance)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 210)
+                    .onChange(of: store.config.appearance) { _, _ in
+                        store.saveConfigOnly()
+                    }
+                }
+
+                Divider().overlay(BrandPalette.ink(0.06))
+
+                HStack {
                     Text(t.refreshIntervalLabel)
                         .font(.system(size: 13))
                         .foregroundStyle(BrandPalette.textPrimary)

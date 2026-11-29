@@ -52,6 +52,14 @@ public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum AppAppearance: String, Codable, CaseIterable, Identifiable, Sendable {
+    case system
+    case light
+    case dark
+
+    public var id: String { rawValue }
+}
+
 public enum DataAccuracy: String, Codable, Sendable {
     case exactLocalLog
     case estimatedOffline
@@ -401,6 +409,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var refreshIntervalSeconds: Int
     public var customRates: [CustomModelRate]
     public var language: AppLanguage
+    public var appearance: AppAppearance
     public var showMenuBarExtra: Bool
 
     enum CodingKeys: String, CodingKey {
@@ -408,6 +417,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         case refreshIntervalSeconds
         case customRates
         case language
+        case appearance
         case showMenuBarExtra
     }
 
@@ -416,12 +426,14 @@ public struct AppConfig: Codable, Hashable, Sendable {
         refreshIntervalSeconds: Int = 60,
         customRates: [CustomModelRate] = [],
         language: AppLanguage = .systemDefault(),
+        appearance: AppAppearance = .system,
         showMenuBarExtra: Bool = true
     ) {
         self.sources = sources
         self.refreshIntervalSeconds = refreshIntervalSeconds
         self.customRates = customRates
         self.language = language
+        self.appearance = appearance
         self.showMenuBarExtra = showMenuBarExtra
     }
 
@@ -431,6 +443,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.refreshIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .refreshIntervalSeconds) ?? 60
         self.customRates = try container.decodeIfPresent([CustomModelRate].self, forKey: .customRates) ?? []
         self.language = (try? container.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? .systemDefault()
+        self.appearance = (try? container.decodeIfPresent(AppAppearance.self, forKey: .appearance)) ?? .system
         self.showMenuBarExtra = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarExtra) ?? true
     }
 }

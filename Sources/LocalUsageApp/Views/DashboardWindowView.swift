@@ -16,7 +16,8 @@ struct DashboardWindowView: View {
                 .overlay(alignment: .top) { statusToast }
                 .animation(.easeInOut(duration: 0.2), value: store.statusNotice)
         }
-        .preferredColorScheme(.dark)
+        .onAppear { store.applyAppearance() }
+        .onChange(of: store.config.appearance) { _, _ in store.applyAppearance() }
         .environment(\.appLanguage, store.language)
         .environment(\.locale, store.language.locale)
         .frame(minWidth: 880, minHeight: 620)
