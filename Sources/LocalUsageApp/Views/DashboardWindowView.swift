@@ -27,7 +27,7 @@ struct DashboardWindowView: View {
         return List(selection: $store.selectedNav) {
             Section(t.sidebarOverview) {
                 NavigationLink(value: DashboardNavItem.overview) {
-                    let s = store.overviewSummary(days: 31)
+                    let s = store.sidebarOverview
                     HStack {
                         Label(t.sidebarAllSources, systemImage: "square.grid.2x2")
                         Spacer()
@@ -57,7 +57,7 @@ struct DashboardWindowView: View {
         if !items.isEmpty {
             Section(header) {
                 ForEach(items) { snap in
-                    let s = store.summary(for: snap, days: 31)
+                    let s = store.sidebarSummary(for: snap)
                     NavigationLink(value: DashboardNavItem.source(snap.source.id)) {
                         HStack(spacing: 6) {
                             Image(systemName: BrandPalette.symbol(for: provider))
@@ -108,7 +108,7 @@ struct DashboardWindowView: View {
 
     private var overviewDetailView: some View {
         let t = store.l10n
-        let summary = store.overviewSummary(days: store.selectedDays)
+        let summary = store.overview
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 topActionBar(
@@ -130,7 +130,7 @@ struct DashboardWindowView: View {
                 // Main interactive Consumption Curve (daily / cumulative / bars+curve / multi-account comparison)
                 ConsumptionCurveView(
                     summary: summary,
-                    multiSeries: store.multiAccountSeries(days: store.selectedDays),
+                    multiSeries: store.multiSeries,
                     accentColor: BrandPalette.overviewTeal,
                     allowAccountComparison: true,
                     metric: $store.chartMetric,
@@ -154,7 +154,7 @@ struct DashboardWindowView: View {
                                     subtitle: abbreviatePath(snap.source.path),
                                     provider: snap.source.provider,
                                     accuracyBadge: snap.accuracy.badgeLabel(language: store.language),
-                                    summary: store.summary(for: snap, days: store.selectedDays),
+                                    summary: store.summary(for: snap),
                                     accentColor: BrandPalette.seriesColor(index: idx),
                                     compact: true,
                                     onSelect: {
@@ -174,7 +174,7 @@ struct DashboardWindowView: View {
 
     private func sourceDetailView(_ snap: SourceUsageSnapshot) -> some View {
         let t = store.l10n
-        let summary = store.summary(for: snap, days: store.selectedDays)
+        let summary = store.summary(for: snap)
         let accent = BrandPalette.color(for: snap.source.provider)
         let badge = snap.accuracy.badgeLabel(language: store.language)
 

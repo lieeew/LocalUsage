@@ -58,12 +58,22 @@ enum DashboardNavItem: Hashable, Identifiable {
 @MainActor
 @Observable
 final class UsageStore {
-    var config: AppConfig
-    var snapshots: [SourceUsageSnapshot] = []
+    var config: AppConfig {
+        didSet {
+            if oldValue.sources != config.sources { recomputeDerived() }
+        }
+    }
+    var snapshots: [SourceUsageSnapshot] = [] {
+        didSet { recomputeDerived() }
+    }
     var isScanning: Bool = false
     var lastUpdated: Date?
     var lastTotalDurationMs: Int = 0
-    var selectedDays: Int = 31
+    var selectedDays: Int = 31 {
+        didSet {
+            if oldValue != selectedDays { recomputeDerived() }
+        }
+    }
     var chartMetric: ChartMetric = .cost
     var curveMode: CurveDisplayMode = .barsAndCurve
     var compareByAccount: Bool = false
@@ -72,8 +82,19 @@ final class UsageStore {
     var launchAtLogin: Bool = false
     var isSyncingPricing: Bool = false
     var isRebuildingCache: Bool = false
-    var pricingMetadata: PricingCatalogMetadata = PricingCatalog.loadEffective().metadata
+    var pricingMetadata = PricingCatalogMetadata(modelCount: 0)
     var cacheStats: UsageCacheStore.CacheStats = UsageCacheStore.CacheStats()
+
+    /// Derived data, recomputed only when snapshots, enabled sources or the selected range change,
+    /// so view bodies never re-merge or re-summarize on unrelated state changes (hover, scanning flag…).
+    private(set) var enabledSnapshots: [SourceUsageSnapshot] = []
+    private(set) var overview: UsageSummaryMetrics = UsageAggregator.summarize(dailyByDate: [:])
+    private(set) var sidebarOverview: UsageSummaryMetrics = UsageAggregator.summarize(dailyByDate: [:])
+    private(set) var multiSeries: [MultiSeriesPoint] = []
+    private var windowSummaries: [String: UsageSummaryMetrics] = [:]
+    private var sidebarSummaries: [String: UsageSummaryMetrics] = [:]
+
+    static let sidebarWindowDays = 31
 
     var language: AppLanguage {
         config.language
@@ -88,41 +109,46 @@ final class UsageStore {
     }
 
     private let cacheStore: UsageCacheStore
-    private let claudeScanner: ClaudeScanner
-    private let agyScanner: AntigravityScanner
-    private let cursorScanner: CursorLocalScanner
-    private var refreshTimer: Timer?
+    private let scanners: [ProviderKind: any UsageScanning]
+    @ObservationIgnored private var refreshTimer: Timer?
 
     init() {
         let store = UsageCacheStore()
         self.cacheStore = store
-        self.claudeScanner = ClaudeScanner(cacheStore: store)
-        self.agyScanner = AntigravityScanner(cacheStore: store)
-        self.cursorScanner = CursorLocalScanner(cacheStore: store)
+        self.scanners = ScannerRegistry.makeDefault(cacheStore: store)
 
         let loadedConfig = AccountConfigManager.loadOrDiscover()
         self.config = loadedConfig
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
-        self.pricingMetadata = PricingCatalog.loadEffective(customRates: loadedConfig.customRates).metadata
-
-        // Hydrate dashboard immediately from persisted SQLite snapshots before live incremental sync runs.
-        self.snapshots = store.loadAnyCachedSnapshots(for: loadedConfig.sources.filter(\.isEnabled))
-        self.cacheStats = store.stats()
 
         scheduleRefreshTimer()
         Task {
+            await hydrateFromCache()
             await refreshAll()
         }
     }
 
-    var enabledSources: [TrackedSource] {
-        config.sources.filter(\.isEnabled)
+    /// Hydrates the dashboard from persisted SQLite snapshots (off the main thread) before live incremental sync runs.
+    private func hydrateFromCache() async {
+        let dbStore = cacheStore
+        let sources = enabledSources
+        let rates = config.customRates
+        let (cached, stats, metadata) = await Task.detached(priority: .userInitiated) {
+            (
+                dbStore.loadAnyCachedSnapshots(for: sources),
+                dbStore.stats(),
+                PricingCatalog.loadEffective(customRates: rates).metadata
+            )
+        }.value
+        if snapshots.isEmpty {
+            snapshots = cached
+        }
+        cacheStats = stats
+        pricingMetadata = metadata
     }
 
-    var enabledSnapshots: [SourceUsageSnapshot] {
-        let enabledOrder = enabledSources.map(\.id)
-        let byId = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.source.id, $0) })
-        return enabledOrder.compactMap { byId[$0] }
+    var enabledSources: [TrackedSource] {
+        config.sources.filter(\.isEnabled)
     }
 
     func snapshots(for provider: ProviderKind) -> [SourceUsageSnapshot] {
@@ -133,17 +159,40 @@ final class UsageStore {
         snapshots.first { $0.source.id == sourceId }
     }
 
-    func overviewSummary(days: Int? = nil) -> UsageSummaryMetrics {
-        let merged = UsageAggregator.mergeDaily(snapshots: enabledSnapshots)
-        return UsageAggregator.summarize(dailyByDate: merged, windowDays: days ?? selectedDays)
+    /// Summary for the currently selected range.
+    func summary(for snapshot: SourceUsageSnapshot) -> UsageSummaryMetrics {
+        windowSummaries[snapshot.source.id]
+            ?? UsageAggregator.summarize(dailyByDate: snapshot.dailyByDate, windowDays: selectedDays)
     }
 
-    func summary(for snapshot: SourceUsageSnapshot, days: Int? = nil) -> UsageSummaryMetrics {
-        UsageAggregator.summarize(dailyByDate: snapshot.dailyByDate, windowDays: days ?? selectedDays)
+    /// Fixed 31-day summary used by the sidebar badges.
+    func sidebarSummary(for snapshot: SourceUsageSnapshot) -> UsageSummaryMetrics {
+        sidebarSummaries[snapshot.source.id]
+            ?? UsageAggregator.summarize(dailyByDate: snapshot.dailyByDate, windowDays: Self.sidebarWindowDays)
     }
 
-    func multiAccountSeries(days: Int? = nil) -> [MultiSeriesPoint] {
-        UsageAggregator.multiSourceSeries(snapshots: enabledSnapshots, windowDays: days ?? selectedDays)
+    private func recomputeDerived() {
+        let enabledOrder = config.sources.filter(\.isEnabled).map(\.id)
+        let byId = Dictionary(snapshots.map { ($0.source.id, $0) }, uniquingKeysWith: { _, last in last })
+        let enabled = enabledOrder.compactMap { byId[$0] }
+        let now = Date()
+        let days = selectedDays
+        let sidebarDays = Self.sidebarWindowDays
+
+        let merged = UsageAggregator.mergeDaily(snapshots: enabled)
+        var window: [String: UsageSummaryMetrics] = [:]
+        var sidebar: [String: UsageSummaryMetrics] = [:]
+        for snap in enabled {
+            window[snap.source.id] = UsageAggregator.summarize(dailyByDate: snap.dailyByDate, windowDays: days, endingOn: now)
+            sidebar[snap.source.id] = UsageAggregator.summarize(dailyByDate: snap.dailyByDate, windowDays: sidebarDays, endingOn: now)
+        }
+
+        enabledSnapshots = enabled
+        overview = UsageAggregator.summarize(dailyByDate: merged, windowDays: days, endingOn: now)
+        sidebarOverview = UsageAggregator.summarize(dailyByDate: merged, windowDays: sidebarDays, endingOn: now)
+        multiSeries = UsageAggregator.multiSourceSeries(snapshots: enabled, windowDays: days, endingOn: now)
+        windowSummaries = window
+        sidebarSummaries = sidebar
     }
 
     var unpricedDiscoveredModels: [String] {
@@ -161,46 +210,41 @@ final class UsageStore {
     func refreshAll() async {
         guard !isScanning else { return }
         isScanning = true
+        defer { isScanning = false }
+        await performScan()
+    }
+
+    private func performScan() async {
         let started = Date()
-
         let activeSources = config.sources.filter(\.isEnabled)
-        let pricing = PricingCatalog.loadEffective(customRates: config.customRates)
-        self.pricingMetadata = pricing.metadata
-        let claude = self.claudeScanner
-        let agy = self.agyScanner
-        let cursor = self.cursorScanner
+        let rates = config.customRates
+        let scanners = self.scanners
         let dbStore = self.cacheStore
+        let daysBack = ScannerRegistry.scanDaysBack
 
-        let (results, stats): ([SourceUsageSnapshot], UsageCacheStore.CacheStats) = await Task.detached(priority: .utility) {
-            let snapshots: [SourceUsageSnapshot] = await withTaskGroup(of: (Int, SourceUsageSnapshot).self) { group in
+        let (results, stats, metadata) = await Task.detached(priority: .utility) {
+            let pricing = PricingCatalog.loadEffective(customRates: rates)
+            let snapshots: [SourceUsageSnapshot] = await withTaskGroup(of: (Int, SourceUsageSnapshot?).self) { group in
                 for (index, source) in activeSources.enumerated() {
+                    guard let scanner = scanners[source.provider] else { continue }
                     group.addTask {
-                        let snap: SourceUsageSnapshot
-                        switch source.provider {
-                        case .claude:
-                            snap = claude.scan(source: source, daysBack: 95, pricing: pricing)
-                        case .antigravity:
-                            snap = agy.scan(source: source, daysBack: 95, pricing: pricing)
-                        case .cursor:
-                            snap = cursor.scan(source: source, daysBack: 95, pricing: pricing)
-                        }
-                        return (index, snap)
+                        (index, scanner.scanUsage(source: source, daysBack: daysBack, pricing: pricing))
                     }
                 }
-                var ordered: [(Int, SourceUsageSnapshot)] = []
+                var ordered: [(Int, SourceUsageSnapshot?)] = []
                 for await pair in group {
                     ordered.append(pair)
                 }
-                return ordered.sorted { $0.0 < $1.0 }.map(\.1)
+                return ordered.sorted { $0.0 < $1.0 }.compactMap(\.1)
             }
-            return (snapshots, dbStore.stats())
+            return (snapshots, dbStore.stats(), pricing.metadata)
         }.value
 
+        self.pricingMetadata = metadata
         self.snapshots = results
         self.cacheStats = stats
         self.lastUpdated = Date()
         self.lastTotalDurationMs = Int(Date().timeIntervalSince(started) * 1000.0)
-        self.isScanning = false
     }
 
     // MARK: - Config & Account CRUD
@@ -277,15 +321,13 @@ final class UsageStore {
         defer { isRebuildingCache = false }
 
         let dbStore = self.cacheStore
-        let claude = self.claudeScanner
-        let agy = self.agyScanner
-        let cursor = self.cursorScanner
+        let scanners = Array(self.scanners.values)
 
         await Task.detached(priority: .utility) {
             dbStore.clearAll()
-            claude.clearMemoryCache()
-            agy.clearMemoryCache()
-            cursor.clearMemoryCache()
+            for scanner in scanners {
+                scanner.clearMemoryCache()
+            }
         }.value
 
         self.cacheStats = cacheStore.stats()
@@ -346,7 +388,6 @@ final class UsageStore {
 
         do {
             let result = try await PricingSyncService.syncLatest()
-            self.pricingMetadata = PricingCatalog.loadEffective(customRates: config.customRates).metadata
             statusNotice = .pricingSynced(result)
             await refreshAll()
         } catch {
@@ -356,7 +397,6 @@ final class UsageStore {
 
     func resetCachedPricing() {
         PricingSyncService.clearCache()
-        self.pricingMetadata = PricingCatalog.loadEffective(customRates: config.customRates).metadata
         statusNotice = .pricingReset
         Task { await refreshAll() }
     }
