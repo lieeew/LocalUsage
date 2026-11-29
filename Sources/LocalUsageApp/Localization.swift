@@ -25,6 +25,13 @@ enum StatusNotice: Equatable {
     case cacheRebuilt
     case launchAtLoginFailed(String)
 
+    var isError: Bool {
+        switch self {
+        case .csvImportFailed, .pricingSyncFailed, .launchAtLoginFailed, .directoryAlreadyTracked: return true
+        default: return false
+        }
+    }
+
     static func == (lhs: StatusNotice, rhs: StatusNotice) -> Bool {
         switch (lhs, rhs) {
         case (.rediscovered(let a), .rediscovered(let b)): return a == b
@@ -99,6 +106,25 @@ struct L10n {
     }
     var refreshButton: String { t("Refresh", "刷新") }
 
+    func lastUpdatedLine(relative: String, durationMs: Int) -> String {
+        language == .zhHans ? "更新于 \(relative) · 耗时 \(durationMs)ms" : "Updated \(relative) · \(durationMs)ms"
+    }
+
+    // MARK: - Empty State
+
+    var emptyStateTitle: String { t("No usage sources yet", "还没有可用的数据源") }
+    var emptyStateMessage: String {
+        t(
+            "Re-scan the default locations or add a Claude / AGY / Cursor data directory to start tracking usage.",
+            "重新扫描默认位置，或手动添加 Claude / AGY / Cursor 数据目录即可开始统计用量。"
+        )
+    }
+
+    // MARK: - Menu Bar
+
+    var openDashboardButton: String { t("Open Dashboard", "打开主窗口") }
+    var quitButton: String { t("Quit LocalUsage", "退出 LocalUsage") }
+
     // MARK: - Account Card
 
     var switchToBarChart: String { t("Switch to Bar Chart", "切换为柱状图") }
@@ -119,13 +145,6 @@ struct L10n {
             return language == .zhHans ? "最近活跃 Token (\(shortDate))" : "Latest tokens (\(shortDate))"
         }
         return t("Latest tokens", "最近活跃 Token")
-    }
-
-    func unpricedNote(hasWindowCost: Bool) -> String {
-        if hasWindowCost {
-            return t("+unpriced", "+未定价")
-        }
-        return t("unpriced", "未定价")
     }
 
     // MARK: - Consumption Curve
@@ -180,6 +199,14 @@ struct L10n {
     var tableHeaderModel: String { t("Model", "模型") }
     var tableHeaderReqs: String { t("Reqs", "请求") }
     var unpricedBadge: String { t("Unpriced", "未定价") }
+    var tokenInput: String { t("Input", "输入") }
+    var tokenOutput: String { t("Output", "输出") }
+    var tokenCacheRead: String { t("Cache Read", "缓存读取") }
+    var tokenCacheWrite: String { t("Cache Write", "缓存写入") }
+    var tableHeaderCacheRead: String { t("Cache R", "缓存读") }
+    var tableHeaderCacheWrite: String { t("Cache W", "缓存写") }
+    var tableHeaderTotal: String { t("Total", "合计") }
+    var tableHeaderCost: String { t("Est. Cost", "估算费用") }
 
     // MARK: - Cursor Offline Panel
 
@@ -195,6 +222,11 @@ struct L10n {
     var cursorStatRequests: String { t("AI Code Requests", "AI 代码生成请求") }
     var cursorStatAcceptedLines: String { t("Accepted AI Lines", "AI 采纳代码行") }
     var cursorStatCommitAIShare: String { t("Commit AI Share", "Commit AI 占比") }
+
+    func commitAIShareValue(percent: Double, commits: Int) -> String {
+        let pct = String(format: "%.1f%%", percent)
+        return language == .zhHans ? "\(pct)（\(commits) 次提交）" : "\(pct) (\(commits) commits)"
+    }
 
     func cursorImportedCSVBanner(rows: Int, range: String) -> String {
         if language == .zhHans {
@@ -224,6 +256,17 @@ struct L10n {
     var every60Seconds: String { t("Every 60 seconds", "每 60 秒") }
     var every5Minutes: String { t("Every 5 minutes", "每 5 分钟") }
     var manualOnly: String { t("Manual only", "仅手动刷新") }
+    var showMenuBarLabel: String { t("Show today's usage in the menu bar", "在菜单栏显示今日用量") }
+    var appearanceLabel: String { t("Appearance", "外观") }
+
+    func appearanceName(_ appearance: AppAppearance) -> String {
+        switch appearance {
+        case .system: return t("System", "跟随系统")
+        case .light: return t("Light", "浅色")
+        case .dark: return t("Dark", "深色")
+        }
+    }
+
     var launchAtLoginLabel: String { t("Launch LocalUsage at macOS login", "登录 macOS 时自动启动 LocalUsage") }
 
     var sourcesSectionTitle: String { t("Accounts & Local Directories (Claude / AGY / Cursor)", "账号与本地目录（Claude / AGY / Cursor）") }

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import LocalUsageCore
 
@@ -70,9 +71,31 @@ enum BrandPalette {
     static let agySecondary = Color(red: 0.34, green: 0.80, blue: 0.76)
     static let cursorAccent = Color(red: 0.58, green: 0.48, blue: 0.95)
 
-    static let cardSurface = Color(red: 0.12, green: 0.11, blue: 0.10)
-    static let cardBorder = Color.white.opacity(0.09)
-    static let labelMuted = Color.white.opacity(0.55)
+    // Surfaces & text adapt to light / dark appearance; brand accents stay fixed.
+    static let windowBackground = dynamic(light: NSColor(white: 0.955, alpha: 1), dark: NSColor(red: 0.085, green: 0.082, blue: 0.078, alpha: 1))
+    static let cardFill = dynamic(light: NSColor(white: 1.0, alpha: 1), dark: NSColor(red: 0.12, green: 0.115, blue: 0.11, alpha: 0.95))
+    static let cardGradientTop = dynamic(light: NSColor(white: 1.0, alpha: 1), dark: NSColor(red: 0.14, green: 0.13, blue: 0.12, alpha: 0.92))
+    static let cardGradientBottom = dynamic(light: NSColor(white: 0.98, alpha: 1), dark: NSColor(red: 0.10, green: 0.095, blue: 0.09, alpha: 0.95))
+    static let tooltipFill = dynamic(light: NSColor(white: 1.0, alpha: 0.98), dark: NSColor(red: 0.15, green: 0.145, blue: 0.14, alpha: 0.96))
+    static let textPrimary = dynamic(light: NSColor(white: 0.0, alpha: 0.86), dark: .white)
+    static let cardBorder = ink(0.09)
+    static let labelMuted = ink(0.55)
+
+    static let tokenInput = Color(red: 0.30, green: 0.72, blue: 0.90)
+    static let tokenOutput = Color(red: 0.92, green: 0.54, blue: 0.36)
+    static let tokenCacheRead = Color(red: 0.44, green: 0.82, blue: 0.60)
+    static let tokenCacheWrite = Color(red: 0.72, green: 0.56, blue: 0.94)
+
+    /// Foreground "ink" at the given opacity: white on dark backgrounds, black on light ones.
+    static func ink(_ opacity: Double) -> Color {
+        dynamic(light: NSColor(white: 0.0, alpha: opacity), dark: NSColor(white: 1.0, alpha: opacity))
+    }
+
+    private static func dynamic(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+        })
+    }
 
     static func color(for provider: ProviderKind) -> Color {
         switch provider {
@@ -102,5 +125,27 @@ enum BrandPalette {
 
     static func seriesColor(index: Int) -> Color {
         seriesPalette[abs(index) % seriesPalette.count]
+    }
+}
+
+struct CardStyle: ViewModifier {
+    var cornerRadius: CGFloat = 14
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(BrandPalette.cardFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(BrandPalette.cardBorder, lineWidth: 1)
+            )
+    }
+}
+
+extension View {
+    func cardStyle(cornerRadius: CGFloat = 14) -> some View {
+        modifier(CardStyle(cornerRadius: cornerRadius))
     }
 }
