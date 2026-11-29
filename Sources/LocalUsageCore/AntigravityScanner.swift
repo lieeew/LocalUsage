@@ -453,6 +453,7 @@ public final class AntigravityScanner: @unchecked Sendable {
         pricing: PricingCatalog
     ) -> [String: DailyUsageRecord] {
         var byDate: [String: DailyUsageRecord] = [:]
+        var dayKeys = DayKeyCache()
 
         for event in events {
             guard event.timestamp >= since else { continue }
@@ -466,29 +467,10 @@ public final class AntigravityScanner: @unchecked Sendable {
             )
             guard tokens.total > 0 else { continue }
 
-            let dayKey = DateUtils.localDayKey(from: event.timestamp)
+            let dayKey = dayKeys.key(for: event.timestamp)
             let cost = pricing.estimatedCostDollars(model: event.model, tokens: tokens)
-
-            var record = byDate[dayKey] ?? DailyUsageRecord(date: dayKey)
-            record.tokens.add(tokens)
-            record.requestCount += 1
-            if let cost {
-                record.costUSD += cost
-                record.hasCost = true
-            } else {
-                record.hasUnpricedModels = true
-            }
-
-            var modelRec = record.models[event.model] ?? ModelUsageRecord(model: event.model)
-            modelRec.tokens.add(tokens)
-            modelRec.requestCount += 1
-            if let cost {
-                modelRec.costUSD += cost
-                modelRec.hasCost = true
-                modelRec.isPriced = true
-            }
-            record.models[event.model] = modelRec
-            byDate[dayKey] = record
+            byDate[dayKey, default: DailyUsageRecord(date: dayKey)]
+                .record(model: event.model, tokens: tokens, cost: cost)
         }
         return byDate
     }

@@ -56,10 +56,14 @@ enum UsageFormat {
         if sec < 60 { return language == .zhHans ? "\(sec)秒前" : "\(sec)s ago" }
         let min = sec / 60
         if min < 60 { return language == .zhHans ? "\(min)分钟前" : "\(min)m ago" }
+        return clockFormatter.string(from: date)
+    }
+
+    private static let clockFormatter: DateFormatter = {
         let df = DateFormatter()
         df.dateFormat = "HH:mm"
-        return df.string(from: date)
-    }
+        return df
+    }()
 }
 
 enum BrandPalette {

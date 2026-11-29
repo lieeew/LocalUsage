@@ -19,6 +19,45 @@ struct PricingAndAggregatorTests {
         #expect((cost ?? 0) > 10.0)
     }
 
+    @Test("Pricing resolve memoizes hits and misses, effective catalog is reused until inputs change")
+    func pricingResolveMemoAndEffectiveReuse() {
+        let catalog = PricingCatalog(customRates: [])
+        let first = catalog.resolve("claude-opus-5-5")
+        #expect(first != nil)
+        #expect(catalog.resolve("claude-opus-5-5") == first)
+        #expect(catalog.resolve("totally-unknown-model-xyz") == nil)
+        #expect(catalog.resolve("totally-unknown-model-xyz") == nil)
+
+        let rates = [CustomModelRate(model: "my-model", inputPerMillion: 1, outputPerMillion: 2)]
+        let a = PricingCatalog.loadEffective(customRates: rates)
+        let b = PricingCatalog.loadEffective(customRates: rates)
+        #expect(a === b)
+        #expect(a.resolve("my-model")?.outputPerMillion == 2)
+
+        let changed = [CustomModelRate(model: "my-model", inputPerMillion: 1, outputPerMillion: 3)]
+        let c = PricingCatalog.loadEffective(customRates: changed)
+        #expect(c !== a)
+        #expect(c.resolve("my-model")?.outputPerMillion == 3)
+    }
+
+    @Test("DayKeyCache matches localDayKey across midnight and DST boundaries")
+    func dayKeyCacheMatchesLocalDayKey() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York")!
+        var cache = DayKeyCache(calendar: cal)
+        // Spans the 2026-03-08 spring-forward and 2026-11-01 fall-back transitions, in 37-minute steps.
+        let start = cal.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 22))!
+        let ranges = [start, cal.date(from: DateComponents(year: 2026, month: 10, day: 31, hour: 22))!]
+        for base in ranges {
+            for step in 0..<200 {
+                let date = base.addingTimeInterval(Double(step) * 37 * 60)
+                #expect(cache.key(for: date) == DateUtils.localDayKey(from: date, calendar: cal))
+            }
+        }
+        // Out-of-order lookups still resolve correctly.
+        #expect(cache.key(for: start) == DateUtils.localDayKey(from: start, calendar: cal))
+    }
+
     @Test("31-day summary latest tokens fallback and cumulative series")
     func aggregatorLatestTokensAndCumulativeCurve() {
         let cal = Calendar.current

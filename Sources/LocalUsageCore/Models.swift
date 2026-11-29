@@ -198,6 +198,16 @@ public struct ModelUsageRecord: Codable, Hashable, Sendable, Identifiable {
         isPriced = isPriced || other.isPriced
         requestCount += other.requestCount
     }
+
+    public mutating func record(tokens eventTokens: TokenUsage, cost: Double?) {
+        tokens.add(eventTokens)
+        requestCount += 1
+        if let cost {
+            costUSD += cost
+            hasCost = true
+            isPriced = true
+        }
+    }
 }
 
 public struct DailyUsageRecord: Codable, Hashable, Sendable, Identifiable {
@@ -236,13 +246,26 @@ public struct DailyUsageRecord: Codable, Hashable, Sendable, Identifiable {
         hasUnpricedModels = hasUnpricedModels || other.hasUnpricedModels
         requestCount += other.requestCount
         for (modelName, usage) in other.models {
-            if var existing = models[modelName] {
-                existing.add(usage)
-                models[modelName] = existing
-            } else {
+            if models[modelName] == nil {
                 models[modelName] = usage
+            } else {
+                models[modelName]!.add(usage)
             }
         }
+    }
+
+    /// Accumulates one usage event into the day and its per-model row in place.
+    /// A `nil` cost marks the day as containing unpriced usage.
+    public mutating func record(model: String, tokens eventTokens: TokenUsage, cost: Double?) {
+        tokens.add(eventTokens)
+        requestCount += 1
+        if let cost {
+            costUSD += cost
+            hasCost = true
+        } else {
+            hasUnpricedModels = true
+        }
+        models[model, default: ModelUsageRecord(model: model)].record(tokens: eventTokens, cost: cost)
     }
 }
 

@@ -93,6 +93,7 @@ final class UsageStore {
     private(set) var overview: UsageSummaryMetrics = UsageAggregator.summarize(dailyByDate: [:])
     private(set) var sidebarOverview: UsageSummaryMetrics = UsageAggregator.summarize(dailyByDate: [:])
     private(set) var multiSeries: [MultiSeriesPoint] = []
+    private(set) var unpricedDiscoveredModels: [String] = []
     private var windowSummaries: [String: UsageSummaryMetrics] = [:]
     private var sidebarSummaries: [String: UsageSummaryMetrics] = [:]
 
@@ -199,11 +200,12 @@ final class UsageStore {
         multiSeries = UsageAggregator.multiSourceSeries(snapshots: enabled, windowDays: days, endingOn: now)
         windowSummaries = window
         sidebarSummaries = sidebar
+        unpricedDiscoveredModels = Self.unpricedModels(in: enabled)
     }
 
-    var unpricedDiscoveredModels: [String] {
+    private static func unpricedModels(in snapshots: [SourceUsageSnapshot]) -> [String] {
         var models = Set<String>()
-        for snap in enabledSnapshots {
+        for snap in snapshots {
             for rec in snap.dailyByDate.values {
                 for (name, m) in rec.models where !m.isPriced && name != "cursor-estimated" && name != "unattributed" {
                     models.insert(name)
@@ -321,12 +323,21 @@ final class UsageStore {
 
     func removeSource(id: String) {
         config.sources.removeAll { $0.id == id }
-        cacheStore.deleteSource(sourceId: id)
-        cacheStats = cacheStore.stats()
         if case .source(let sid) = selectedNav, sid == id {
             selectedNav = .overview
         }
-        saveConfigAndRefresh()
+        AccountConfigManager.save(config)
+        scheduleRefreshTimer()
+
+        let dbStore = cacheStore
+        Task {
+            let stats = await Task.detached(priority: .utility) {
+                dbStore.deleteSource(sourceId: id)
+                return dbStore.stats()
+            }.value
+            cacheStats = stats
+            await refreshAll()
+        }
     }
 
     func rebuildCache() async {

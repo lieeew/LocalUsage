@@ -184,21 +184,8 @@ public enum CursorCSVImporter {
                 cacheRead: row.cacheRead,
                 isFast: false
             )
-            var record = byDate[row.date] ?? DailyUsageRecord(date: row.date)
-            record.tokens.add(tokens)
-            record.costUSD += row.costUSD
-            record.hasCost = true
-            record.requestCount += 1
-
-            var modelRec = record.models[row.model] ?? ModelUsageRecord(model: row.model)
-            modelRec.tokens.add(tokens)
-            modelRec.costUSD += row.costUSD
-            modelRec.hasCost = true
-            modelRec.isPriced = true
-            modelRec.requestCount += 1
-            record.models[row.model] = modelRec
-
-            byDate[row.date] = record
+            byDate[row.date, default: DailyUsageRecord(date: row.date)]
+                .record(model: row.model, tokens: tokens, cost: row.costUSD)
         }
         return byDate
     }
