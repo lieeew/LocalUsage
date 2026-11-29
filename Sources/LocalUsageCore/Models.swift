@@ -435,6 +435,17 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var appearance: AppAppearance
     public var showMenuBarExtra: Bool
 
+    /// Shortest timer interval the app schedules; anything lower (but > 0) is raised to this.
+    public static let minRefreshIntervalSeconds = 15
+    /// Longest allowed auto-refresh interval (24 hours).
+    public static let maxRefreshIntervalSeconds = 86_400
+
+    /// `0` (or negative) means manual refresh only; otherwise clamps into `[15s, 24h]`.
+    public static func clampedRefreshInterval(_ seconds: Int) -> Int {
+        guard seconds > 0 else { return 0 }
+        return min(max(seconds, minRefreshIntervalSeconds), maxRefreshIntervalSeconds)
+    }
+
     enum CodingKeys: String, CodingKey {
         case sources
         case refreshIntervalSeconds
@@ -453,7 +464,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         showMenuBarExtra: Bool = true
     ) {
         self.sources = sources
-        self.refreshIntervalSeconds = refreshIntervalSeconds
+        self.refreshIntervalSeconds = Self.clampedRefreshInterval(refreshIntervalSeconds)
         self.customRates = customRates
         self.language = language
         self.appearance = appearance
@@ -463,7 +474,9 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.sources = try container.decodeIfPresent([TrackedSource].self, forKey: .sources) ?? []
-        self.refreshIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .refreshIntervalSeconds) ?? 60
+        self.refreshIntervalSeconds = Self.clampedRefreshInterval(
+            try container.decodeIfPresent(Int.self, forKey: .refreshIntervalSeconds) ?? 60
+        )
         self.customRates = try container.decodeIfPresent([CustomModelRate].self, forKey: .customRates) ?? []
         self.language = (try? container.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? .systemDefault()
         self.appearance = (try? container.decodeIfPresent(AppAppearance.self, forKey: .appearance)) ?? .system

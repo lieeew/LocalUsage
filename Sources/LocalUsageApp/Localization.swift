@@ -246,6 +246,15 @@ struct L10n {
     var every30Seconds: String { t("Every 30 seconds", "每 30 秒") }
     var every60Seconds: String { t("Every 60 seconds", "每 60 秒") }
     var every5Minutes: String { t("Every 5 minutes", "每 5 分钟") }
+    var every15Minutes: String { t("Every 15 minutes", "每 15 分钟") }
+    var every30Minutes: String { t("Every 30 minutes", "每 30 分钟") }
+    var every1Hour: String { t("Every hour", "每 1 小时") }
+    var every6Hours: String { t("Every 6 hours", "每 6 小时") }
+    var every12Hours: String { t("Every 12 hours", "每 12 小时") }
+    var every24Hours: String { t("Every 24 hours", "每 24 小时") }
+    var customInterval: String { t("Custom…", "自定义…") }
+    var customIntervalMinutesLabel: String { t("minutes", "分钟") }
+    var customIntervalHint: String { t("1–1440 minutes (max 24 hours)", "1–1440 分钟（最长 24 小时）") }
     var manualOnly: String { t("Manual only", "仅手动刷新") }
     var showMenuBarLabel: String { t("Show today's usage in the menu bar", "在菜单栏显示今日用量") }
     var appearanceLabel: String { t("Appearance", "外观") }

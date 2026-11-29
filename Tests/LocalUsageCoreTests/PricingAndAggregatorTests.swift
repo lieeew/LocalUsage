@@ -182,6 +182,20 @@ struct PricingAndAggregatorTests {
         #expect(decoded.customRates.isEmpty)
     }
 
+    @Test("AppConfig clamps refresh interval to manual or 15s...24h")
+    func appConfigClampsRefreshInterval() throws {
+        func decode(_ seconds: Int) throws -> Int {
+            let json = "{\"refreshIntervalSeconds\": \(seconds)}".data(using: .utf8)!
+            return try JSONDecoder().decode(AppConfig.self, from: json).refreshIntervalSeconds
+        }
+        #expect(try decode(200_000) == 86_400)
+        #expect(try decode(5) == 15)
+        #expect(try decode(0) == 0)
+        #expect(try decode(-10) == 0)
+        #expect(try decode(1800) == 1800)
+        #expect(AppConfig(refreshIntervalSeconds: 100_000).refreshIntervalSeconds == 86_400)
+    }
+
     @Test("DateUtils.resolveChartDayKey maps interior and boundary dates cleanly")
     func resolveChartDayKeyHandlesInteriorAndEdges() {
         let cal = Calendar.current

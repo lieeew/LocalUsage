@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var newInputRate: String = "2.5"
     @State private var newOutputRate: String = "15.0"
     @State private var newCacheReadRate: String = "0.25"
+    @State private var isCustomInterval: Bool = false
 
     var body: some View {
         let t = store.l10n
@@ -168,21 +169,49 @@ struct SettingsView: View {
 
                 Divider().overlay(BrandPalette.ink(0.06))
 
-                HStack {
-                    Text(t.refreshIntervalLabel)
-                        .font(.system(size: 13))
-                        .foregroundStyle(BrandPalette.textPrimary)
-                    Spacer()
-                    Picker(t.refreshIntervalLabel, selection: $store.config.refreshIntervalSeconds) {
-                        Text(t.every30Seconds).tag(30)
-                        Text(t.every60Seconds).tag(60)
-                        Text(t.every5Minutes).tag(300)
-                        Text(t.manualOnly).tag(0)
+                VStack(alignment: .trailing, spacing: 8) {
+                    HStack {
+                        Text(t.refreshIntervalLabel)
+                            .font(.system(size: 13))
+                            .foregroundStyle(BrandPalette.textPrimary)
+                        Spacer()
+                        Picker(t.refreshIntervalLabel, selection: refreshIntervalSelection) {
+                            Text(t.every30Seconds).tag(30)
+                            Text(t.every60Seconds).tag(60)
+                            Text(t.every5Minutes).tag(300)
+                            Text(t.every15Minutes).tag(900)
+                            Text(t.every30Minutes).tag(1800)
+                            Text(t.every1Hour).tag(3600)
+                            Text(t.every6Hours).tag(21_600)
+                            Text(t.every12Hours).tag(43_200)
+                            Text(t.every24Hours).tag(86_400)
+                            Divider()
+                            Text(t.customInterval).tag(Self.customIntervalTag)
+                            Text(t.manualOnly).tag(0)
+                        }
+                        .labelsHidden()
+                        .frame(width: 180)
+                        .onChange(of: store.config.refreshIntervalSeconds) { _, _ in
+                            store.saveConfigAndRefresh()
+                        }
                     }
-                    .labelsHidden()
-                    .frame(width: 170)
-                    .onChange(of: store.config.refreshIntervalSeconds) { _, _ in
-                        store.saveConfigAndRefresh()
+
+                    if showsCustomInterval {
+                        HStack(spacing: 6) {
+                            Text(t.customIntervalHint)
+                                .font(.system(size: 11))
+                                .foregroundStyle(BrandPalette.labelMuted)
+                            Spacer()
+                            TextField("", value: customIntervalMinutes, format: .number)
+                                .textFieldStyle(.roundedBorder)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 70)
+                            Stepper("", value: customIntervalMinutes, in: Self.customMinutesRange)
+                                .labelsHidden()
+                            Text(t.customIntervalMinutesLabel)
+                                .font(.system(size: 12))
+                                .foregroundStyle(BrandPalette.textPrimary)
+                        }
                     }
                 }
 
@@ -207,6 +236,41 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private static let customIntervalTag = -1
+    private static let presetIntervals: Set<Int> = [0, 30, 60, 300, 900, 1800, 3600, 21_600, 43_200, 86_400]
+    private static let customMinutesRange = 1...(AppConfig.maxRefreshIntervalSeconds / 60)
+
+    private var showsCustomInterval: Bool {
+        isCustomInterval || !Self.presetIntervals.contains(store.config.refreshIntervalSeconds)
+    }
+
+    private var refreshIntervalSelection: Binding<Int> {
+        Binding(
+            get: { showsCustomInterval ? Self.customIntervalTag : store.config.refreshIntervalSeconds },
+            set: { newValue in
+                if newValue == Self.customIntervalTag {
+                    isCustomInterval = true
+                    if store.config.refreshIntervalSeconds == 0 {
+                        store.config.refreshIntervalSeconds = 3600
+                    }
+                } else {
+                    isCustomInterval = false
+                    store.config.refreshIntervalSeconds = newValue
+                }
+            }
+        )
+    }
+
+    private var customIntervalMinutes: Binding<Int> {
+        Binding(
+            get: { max(1, store.config.refreshIntervalSeconds / 60) },
+            set: { minutes in
+                let clamped = min(max(minutes, Self.customMinutesRange.lowerBound), Self.customMinutesRange.upperBound)
+                store.config.refreshIntervalSeconds = AppConfig.clampedRefreshInterval(clamped * 60)
+            }
+        )
     }
 
     private var cacheSection: some View {
