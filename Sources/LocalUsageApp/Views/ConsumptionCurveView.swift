@@ -62,23 +62,41 @@ struct ConsumptionCurveView: View {
     }
 
     private var controlsBar: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("消耗曲线")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(modeSubtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(BrandPalette.labelMuted)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                titleBlock
+                Spacer(minLength: 12)
+                controlsCluster
             }
 
-            Spacer()
+            VStack(alignment: .leading, spacing: 10) {
+                titleBlock
+                controlsCluster
+            }
+        }
+    }
 
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("消耗曲线")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+            Text(modeSubtitle)
+                .font(.system(size: 11))
+                .foregroundStyle(BrandPalette.labelMuted)
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var controlsCluster: some View {
+        HStack(spacing: 10) {
             if allowAccountComparison {
                 Toggle("按账号对比", isOn: $compareByAccount)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize()
             }
 
             Picker("模式", selection: $mode) {
@@ -86,16 +104,18 @@ struct ConsumptionCurveView: View {
                     Text(m.label).tag(m)
                 }
             }
+            .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(width: 260)
+            .fixedSize()
 
             Picker("指标", selection: $metric) {
                 ForEach(ChartMetric.allCases) { item in
                     Text(item.label).tag(item)
                 }
             }
+            .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(width: 150)
+            .fixedSize()
         }
     }
 

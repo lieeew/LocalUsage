@@ -76,6 +76,25 @@ public struct ModelRates: Sendable, Hashable {
     }
 }
 
+public struct PricingCatalogMetadata: Sendable, Hashable {
+    public var modelCount: Int
+    public var updatedAt: String?
+    public var sources: [String]
+    public var isUsingCachedCatalog: Bool
+
+    public init(
+        modelCount: Int,
+        updatedAt: String? = nil,
+        sources: [String] = [],
+        isUsingCachedCatalog: Bool = false
+    ) {
+        self.modelCount = modelCount
+        self.updatedAt = updatedAt
+        self.sources = sources
+        self.isUsingCachedCatalog = isUsingCachedCatalog
+    }
+}
+
 public final class PricingCatalog: @unchecked Sendable {
     private struct AliasRule {
         let regex: NSRegularExpression
@@ -100,11 +119,13 @@ public final class PricingCatalog: @unchecked Sendable {
         let canonical: String
     }
 
-    private struct CompactCatalogFile: Decodable {
+    struct CompactCatalogFile: Codable {
+        let updated_at: String?
+        let sources: [String]?
         let models: [String: CompactModel]
     }
 
-    private struct CompactModel: Decodable {
+    struct CompactModel: Codable {
         let i: Double
         let o: Double
         let cw: Double
@@ -121,10 +142,22 @@ public final class PricingCatalog: @unchecked Sendable {
     private let aliasRules: [AliasRule]
     private let primaryPricing: [String: ModelRates]
     private let customOverrides: [String: ModelRates]
+    private let usesLocalCache: Bool
+    public let metadata: PricingCatalogMetadata
 
-    public static let bundled: PricingCatalog = PricingCatalog(customRates: [])
+    public static let bundled: PricingCatalog = PricingCatalog(customRates: [], useLocalCache: false)
 
-    public init(customRates: [CustomModelRate] = []) {
+    public static func loadEffective(customRates: [CustomModelRate] = []) -> PricingCatalog {
+        PricingCatalog(customRates: customRates, useLocalCache: true)
+    }
+
+    public init(
+        customRates: [CustomModelRate] = [],
+        useLocalCache: Bool = false,
+        snapshotDataOverride: Data? = nil,
+        supplementDataOverride: Data? = nil
+    ) {
+        self.usesLocalCache = useLocalCache
         var overrides: [String: ModelRates] = [:]
         for item in customRates {
             let key = item.model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -138,11 +171,26 @@ public final class PricingCatalog: @unchecked Sendable {
         }
         self.customOverrides = overrides
 
-        let supplementData = Self.loadResourceData(name: "pricing_supplement", ext: "json")
-        let litellmData = Self.loadResourceData(name: "pricing_litellm_snapshot", ext: "json")
+        let parsedSupplement: SupplementFile? = {
+            if let overrideData = supplementDataOverride,
+               let decoded = try? JSONDecoder().decode(SupplementFile.self, from: overrideData),
+               !decoded.pricing.isEmpty {
+                return decoded
+            }
+            if useLocalCache,
+               let cachedData = try? Data(contentsOf: AccountConfigManager.cachedPricingSupplementURL()),
+               let decoded = try? JSONDecoder().decode(SupplementFile.self, from: cachedData),
+               !decoded.pricing.isEmpty {
+                return decoded
+            }
+            if let bundledData = Self.loadResourceData(name: "pricing_supplement", ext: "json"),
+               let decoded = try? JSONDecoder().decode(SupplementFile.self, from: bundledData) {
+                return decoded
+            }
+            return nil
+        }()
 
-        if let data = supplementData,
-           let parsed = try? JSONDecoder().decode(SupplementFile.self, from: data) {
+        if let parsed = parsedSupplement {
             var map: [String: ModelRates] = [:]
             for (k, v) in parsed.pricing {
                 map[k] = ModelRates(
@@ -164,8 +212,29 @@ public final class PricingCatalog: @unchecked Sendable {
             self.aliasRules = []
         }
 
-        if let data = litellmData,
-           let parsed = try? JSONDecoder().decode(CompactCatalogFile.self, from: data) {
+        var loadedFromCache = false
+        let parsedPrimary: CompactCatalogFile? = {
+            if let overrideData = snapshotDataOverride,
+               let decoded = try? JSONDecoder().decode(CompactCatalogFile.self, from: overrideData),
+               !decoded.models.isEmpty {
+                loadedFromCache = true
+                return decoded
+            }
+            if useLocalCache,
+               let cachedData = try? Data(contentsOf: AccountConfigManager.cachedPricingSnapshotURL()),
+               let decoded = try? JSONDecoder().decode(CompactCatalogFile.self, from: cachedData),
+               !decoded.models.isEmpty {
+                loadedFromCache = true
+                return decoded
+            }
+            if let bundledData = Self.loadResourceData(name: "pricing_litellm_snapshot", ext: "json"),
+               let decoded = try? JSONDecoder().decode(CompactCatalogFile.self, from: bundledData) {
+                return decoded
+            }
+            return nil
+        }()
+
+        if let parsed = parsedPrimary {
             var map: [String: ModelRates] = [:]
             for (k, m) in parsed.models {
                 map[k] = ModelRates(
@@ -181,8 +250,20 @@ public final class PricingCatalog: @unchecked Sendable {
                 )
             }
             self.primaryPricing = map
+            self.metadata = PricingCatalogMetadata(
+                modelCount: map.count + self.supplementPricing.count,
+                updatedAt: parsed.updated_at,
+                sources: parsed.sources ?? ["LiteLLM"],
+                isUsingCachedCatalog: loadedFromCache
+            )
         } else {
             self.primaryPricing = [:]
+            self.metadata = PricingCatalogMetadata(
+                modelCount: self.supplementPricing.count,
+                updatedAt: nil,
+                sources: [],
+                isUsingCachedCatalog: false
+            )
         }
     }
 
@@ -190,7 +271,7 @@ public final class PricingCatalog: @unchecked Sendable {
         if customRates.isEmpty && self.customOverrides.isEmpty {
             return self
         }
-        return PricingCatalog(customRates: customRates)
+        return PricingCatalog(customRates: customRates, useLocalCache: self.usesLocalCache)
     }
 
     public func resolve(_ model: String) -> ModelRates? {

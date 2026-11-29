@@ -13,6 +13,7 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
 INSTALL_APP=false
 OPEN_APP=false
+PACKAGE_DMG=false
 INSTALL_DIR="${INSTALL_DIR:-$HOME/Applications}"
 
 while [[ $# -gt 0 ]]; do
@@ -33,8 +34,22 @@ while [[ $# -gt 0 ]]; do
       OPEN_APP=true
       shift
       ;;
+    --dmg)
+      PACKAGE_DMG=true
+      shift
+      ;;
+    --version)
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --version requires a version string" >&2
+        exit 1
+      fi
+      VERSION="$2"
+      shift 2
+      ;;
     -h|--help)
-      echo "Usage: bash scripts/build-app.sh [--install] [--install-dir <dir>] [--open]"
+      echo "Usage: bash scripts/build-app.sh [--dmg] [--version <ver>] [--install] [--install-dir <dir>] [--open]"
+      echo "  --dmg                Also package dist/LocalUsage-<ver>-<arch>.dmg and .sha256"
+      echo "  --version <ver>      Override app/DMG version string (default: $VERSION)"
       echo "  --install            Install built app into \$INSTALL_DIR (default: ~/Applications)"
       echo "  --install-dir <dir>  Override installation directory (e.g. /Applications)"
       echo "  --open               Launch the app after building/installing"
@@ -183,8 +198,6 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
-    <key>LSUIElement</key>
-    <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>
@@ -198,6 +211,30 @@ codesign --force --deep --sign - "$APP_BUNDLE"
 
 echo "Done! Built macOS app at: $APP_BUNDLE"
 du -sh "$APP_BUNDLE"
+
+if [[ "$PACKAGE_DMG" == true ]]; then
+  ARCH="$(uname -m)"
+  DMG_NAME="${APP_NAME}-${VERSION}-${ARCH}.dmg"
+  DMG_PATH="$DIST_DIR/$DMG_NAME"
+  DMG_STAGE="$ICON_WORK/dmg-stage"
+
+  echo "[DMG] Creating $DMG_PATH..."
+  rm -rf "$DMG_STAGE" "$DMG_PATH" "${DMG_PATH}.sha256"
+  mkdir -p "$DMG_STAGE"
+  ditto "$APP_BUNDLE" "$DMG_STAGE/$APP_NAME.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+
+  hdiutil create \
+    -volname "$APP_NAME" \
+    -srcfolder "$DMG_STAGE" \
+    -ov \
+    -format UDZO \
+    "$DMG_PATH" >/dev/null
+
+  (cd "$DIST_DIR" && shasum -a 256 "$DMG_NAME" > "${DMG_NAME}.sha256")
+  echo "Done! Packaged DMG at: $DMG_PATH"
+  ls -lh "$DMG_PATH" "${DMG_PATH}.sha256"
+fi
 
 TARGET_APP="$APP_BUNDLE"
 

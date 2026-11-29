@@ -17,7 +17,7 @@ struct SettingsView: View {
                         Text("设置与多账号目录管理")
                             .font(.system(size: 20, weight: .bold))
                             .foregroundStyle(.white)
-                        Text("全部配置仅保存在本机 ~/Library/Application Support/LocalUsage/config.json，绝不上传或联网")
+                        Text("全部用量数据仅在本机扫描分析；定价默认使用本地快照，仅在手动点击更新定价时联网拉取")
                             .font(.system(size: 11.5))
                             .foregroundStyle(BrandPalette.labelMuted)
                     }
@@ -41,6 +41,7 @@ struct SettingsView: View {
                 sourcesSection
                 generalSection
                 cursorCSVSection
+                onlinePricingSection
                 customPricingSection
             }
             .padding(22)
@@ -136,39 +137,22 @@ struct SettingsView: View {
     }
 
     private var generalSection: some View {
-        settingsCard(title: "常规与菜单栏") {
+        settingsCard(title: "常规") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("后台自动刷新频率")
+                    Text("自动刷新频率")
                         .font(.system(size: 13))
                         .foregroundStyle(.white)
                     Spacer()
-                    Picker("", selection: $store.config.refreshIntervalSeconds) {
+                    Picker("自动刷新频率", selection: $store.config.refreshIntervalSeconds) {
                         Text("每 30 秒").tag(30)
                         Text("每 60 秒").tag(60)
                         Text("每 5 分钟").tag(300)
                         Text("仅手动刷新").tag(0)
                     }
+                    .labelsHidden()
                     .frame(width: 160)
                     .onChange(of: store.config.refreshIntervalSeconds) { _, _ in
-                        store.saveConfigAndRefresh()
-                    }
-                }
-
-                Divider().overlay(Color.white.opacity(0.06))
-
-                HStack {
-                    Text("菜单栏显示文案")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white)
-                    Spacer()
-                    Picker("", selection: $store.config.menuBarDisplayStyle) {
-                        ForEach(MenuBarDisplayStyle.allCases, id: \.self) { style in
-                            Text(style.label).tag(style)
-                        }
-                    }
-                    .frame(width: 180)
-                    .onChange(of: store.config.menuBarDisplayStyle) { _, _ in
                         store.saveConfigAndRefresh()
                     }
                 }
@@ -211,6 +195,56 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+            }
+        }
+    }
+
+    private var onlinePricingSection: some View {
+        let meta = store.pricingMetadata
+        let modeText = meta.isUsingCachedCatalog ? "本地在线缓存" : "内置随包快照"
+        let sourceText = meta.sources.isEmpty ? "LiteLLM" : meta.sources.joined(separator: " + ")
+        let updatedText = meta.updatedAt ?? "内置基线版本"
+
+        return settingsCard(title: "在线模型定价同步（按需手动更新）") {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("当前状态：\(modeText) · 收录 \(meta.modelCount) 个模型（\(sourceText)）")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.white)
+                    Text("快照时间：\(updatedText) · 平时严格离线扫描，仅在点击右侧按钮时拉取 GitHub Action 每日聚合的 LiteLLM + models.dev 最新价格")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BrandPalette.labelMuted)
+                }
+
+                Spacer(minLength: 10)
+
+                Button {
+                    Task { await store.syncOnlinePricing() }
+                } label: {
+                    HStack(spacing: 5) {
+                        if store.isSyncingPricing {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.75)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                        }
+                        Text(store.isSyncingPricing ? "更新中..." : "立即更新定价")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(BrandPalette.overviewTeal)
+                .controlSize(.small)
+                .disabled(store.isSyncingPricing)
+
+                if meta.isUsingCachedCatalog {
+                    Button("恢复内置默认") {
+                        store.resetCachedPricing()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(store.isSyncingPricing)
+                }
             }
         }
     }

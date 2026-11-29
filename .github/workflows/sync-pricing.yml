@@ -1,0 +1,42 @@
+name: Sync Model Pricing Catalog
+
+on:
+  schedule:
+    # Run daily at 04:00 UTC (12:00 CST)
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-model-pricing
+  cancel-in-progress: false
+
+jobs:
+  sync-pricing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Sync latest pricing from LiteLLM + models.dev
+        run: python3 scripts/sync-pricing.py
+
+      - name: Commit and push updated pricing snapshot
+        run: |
+          if git diff --quiet Sources/LocalUsageCore/Resources/pricing_litellm_snapshot.json; then
+            echo "Pricing snapshot is already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Sources/LocalUsageCore/Resources/pricing_litellm_snapshot.json
+          git commit -m "chore(pricing): sync latest model pricing catalog"
+          git push

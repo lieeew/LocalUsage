@@ -63,6 +63,8 @@ final class UsageStore {
     var selectedNav: DashboardNavItem = .overview
     var statusMessage: String?
     var launchAtLogin: Bool = false
+    var isSyncingPricing: Bool = false
+    var pricingMetadata: PricingCatalogMetadata = PricingCatalog.loadEffective().metadata
 
     private let claudeScanner = ClaudeScanner()
     private let agyScanner = AntigravityScanner()
@@ -72,6 +74,7 @@ final class UsageStore {
     init() {
         self.config = AccountConfigManager.loadOrDiscover()
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        self.pricingMetadata = PricingCatalog.loadEffective(customRates: self.config.customRates).metadata
         scheduleRefreshTimer()
         Task {
             await refreshAll()
@@ -121,32 +124,14 @@ final class UsageStore {
         return models.sorted()
     }
 
-    var menuBarTitle: String {
-        switch config.menuBarDisplayStyle {
-        case .iconOnly:
-            return ""
-        case .todayCost:
-            let s = overviewSummary(days: 31)
-            if s.hasTodayCost && s.todayCostUSD > 0 {
-                return UsageFormat.cost(s.todayCostUSD)
-            }
-            if s.todayTokens > 0 {
-                return UsageFormat.compactTokens(s.todayTokens)
-            }
-            return "$0.00"
-        case .todayTokens:
-            let s = overviewSummary(days: 31)
-            return UsageFormat.compactTokens(s.todayTokens)
-        }
-    }
-
     func refreshAll() async {
         guard !isScanning else { return }
         isScanning = true
         let started = Date()
 
         let activeSources = config.sources.filter(\.isEnabled)
-        let pricing = PricingCatalog.bundled.withCustomRates(config.customRates)
+        let pricing = PricingCatalog.loadEffective(customRates: config.customRates)
+        self.pricingMetadata = pricing.metadata
         let claude = self.claudeScanner
         let agy = self.agyScanner
         let cursor = self.cursorScanner
@@ -289,6 +274,29 @@ final class UsageStore {
     func deleteCustomRate(model: String) {
         config.customRates.removeAll { $0.model.lowercased() == model.lowercased() }
         saveConfigAndRefresh()
+    }
+
+    func syncOnlinePricing() async {
+        guard !isSyncingPricing else { return }
+        isSyncingPricing = true
+        defer { isSyncingPricing = false }
+
+        do {
+            let result = try await PricingSyncService.syncLatest()
+            self.pricingMetadata = PricingCatalog.loadEffective(customRates: config.customRates).metadata
+            let supplementHint = result.updatedSupplement ? "（含补充别名表）" : ""
+            statusMessage = "已同步最新模型定价：共 \(result.modelCount) 个模型\(supplementHint)，来源：\(result.sourceLabel)"
+            await refreshAll()
+        } catch {
+            statusMessage = "定价更新失败：\(error.localizedDescription)"
+        }
+    }
+
+    func resetCachedPricing() {
+        PricingSyncService.clearCache()
+        self.pricingMetadata = PricingCatalog.loadEffective(customRates: config.customRates).metadata
+        statusMessage = "已恢复使用内置模型定价快照"
+        Task { await refreshAll() }
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

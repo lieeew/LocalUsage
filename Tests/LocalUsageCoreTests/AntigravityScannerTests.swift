@@ -83,7 +83,7 @@ struct AntigravityScannerTests {
         let genUUID = "487d523a-4433-401b-87ea-4bb7485b8cae"
         let blobNew = buildGenBlob(
             uuid: genUUID,
-            model: "gemini-4-neon",
+            model: "synthetic-unpriced-model-v99",
             input: 10_000,
             output: 2_000,
             cacheRead: 50_000,
@@ -120,7 +120,7 @@ struct AntigravityScannerTests {
         #expect(summary.hasWindowCost)
 
         let customPricing = PricingCatalog(customRates: [
-            CustomModelRate(model: "gemini-4-neon", inputPerMillion: 2.0, outputPerMillion: 12.0, cacheReadPerMillion: 0.2)
+            CustomModelRate(model: "synthetic-unpriced-model-v99", inputPerMillion: 2.0, outputPerMillion: 12.0, cacheReadPerMillion: 0.2)
         ])
         let snapCustom = scanner.scan(source: source, daysBack: 31, pricing: customPricing)
         let sumCustom = UsageAggregator.summarize(dailyByDate: snapCustom.dailyByDate, windowDays: 31)

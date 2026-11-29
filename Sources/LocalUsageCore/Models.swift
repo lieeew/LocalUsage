@@ -339,35 +339,31 @@ public struct CustomModelRate: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-public enum MenuBarDisplayStyle: String, Codable, CaseIterable, Sendable {
-    case iconOnly
-    case todayCost
-    case todayTokens
-
-    public var label: String {
-        switch self {
-        case .iconOnly: return "仅图标"
-        case .todayCost: return "图标 + 今日费用"
-        case .todayTokens: return "图标 + 今日 Token"
-        }
-    }
-}
-
 public struct AppConfig: Codable, Hashable, Sendable {
     public var sources: [TrackedSource]
     public var refreshIntervalSeconds: Int
-    public var menuBarDisplayStyle: MenuBarDisplayStyle
     public var customRates: [CustomModelRate]
+
+    enum CodingKeys: String, CodingKey {
+        case sources
+        case refreshIntervalSeconds
+        case customRates
+    }
 
     public init(
         sources: [TrackedSource] = [],
         refreshIntervalSeconds: Int = 60,
-        menuBarDisplayStyle: MenuBarDisplayStyle = .todayCost,
         customRates: [CustomModelRate] = []
     ) {
         self.sources = sources
         self.refreshIntervalSeconds = refreshIntervalSeconds
-        self.menuBarDisplayStyle = menuBarDisplayStyle
         self.customRates = customRates
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.sources = try container.decodeIfPresent([TrackedSource].self, forKey: .sources) ?? []
+        self.refreshIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .refreshIntervalSeconds) ?? 60
+        self.customRates = try container.decodeIfPresent([CustomModelRate].self, forKey: .customRates) ?? []
     }
 }

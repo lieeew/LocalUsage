@@ -15,6 +15,14 @@ public enum AccountConfigManager {
         appSupportDirectory().appendingPathComponent("cursor_csv_usage.json")
     }
 
+    public static func cachedPricingSnapshotURL() -> URL {
+        appSupportDirectory().appendingPathComponent("pricing_snapshot_cache.json")
+    }
+
+    public static func cachedPricingSupplementURL() -> URL {
+        appSupportDirectory().appendingPathComponent("pricing_supplement_cache.json")
+    }
+
     public static func loadOrDiscover(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> AppConfig {
         let url = configFileURL()
         if let data = try? Data(contentsOf: url),

@@ -16,9 +16,6 @@ struct DashboardWindowView: View {
         }
         .preferredColorScheme(.dark)
         .frame(minWidth: 880, minHeight: 620)
-        .onAppear {
-            NSApp.setActivationPolicy(.regular)
-        }
     }
 
     // MARK: - Sidebar
@@ -112,7 +109,7 @@ struct DashboardWindowView: View {
             VStack(alignment: .leading, spacing: 18) {
                 topActionBar(
                     title: "全部用量总览",
-                    subtitle: "本地只读扫描 · \(store.enabledSnapshots.count) 个账号/目录 · 零网络请求"
+                    subtitle: "本地只读扫描 · \(store.enabledSnapshots.count) 个账号/目录 · 默认离线"
                 )
 
                 // Hero 2x2 KPI + 31d rounded bars card (matching reference screenshot)
@@ -120,7 +117,7 @@ struct DashboardWindowView: View {
                     title: "Total Consumption",
                     subtitle: "合并全部启用的 Claude / AGY / Cursor 数据源",
                     provider: nil,
-                    accuracyBadge: "零网络",
+                    accuracyBadge: "本地离线",
                     summary: summary,
                     accentColor: BrandPalette.overviewTeal,
                     compact: false
@@ -238,13 +235,21 @@ struct DashboardWindowView: View {
 
             Spacer()
 
-            Picker("周期", selection: $store.selectedDays) {
-                Text("7 天").tag(7)
-                Text("31 天").tag(31)
-                Text("90 天").tag(90)
+            HStack(spacing: 6) {
+                Text("周期")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BrandPalette.labelMuted)
+                    .fixedSize()
+
+                Picker("周期", selection: $store.selectedDays) {
+                    Text("7 天").tag(7)
+                    Text("31 天").tag(31)
+                    Text("90 天").tag(90)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
             }
-            .pickerStyle(.segmented)
-            .frame(width: 190)
 
             Button {
                 Task { await store.refreshAll() }

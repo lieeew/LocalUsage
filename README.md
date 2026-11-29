@@ -1,12 +1,15 @@
 # LocalUsage
 
-A lightweight, **100% offline, zero-network** native macOS SwiftUI app for tracking local AI usage across **Claude (multi-account)**, **Antigravity / AGY (multi-directory / multi-account)**, and **Cursor** — inspired by [OpenUsage](https://github.com/robinebers/openusage).
+A lightweight, **offline-first** native macOS SwiftUI desktop app for tracking local AI usage across **Claude (multi-account)**, **Antigravity / AGY (multi-directory / multi-account)**, and **Cursor** — inspired by [OpenUsage](https://github.com/robinebers/openusage).
 
-No 5-hour / weekly quota polling. No OAuth token refresh. No HTTP calls. No Electron/WebView overhead.
+No 5-hour / weekly quota polling. No OAuth token refresh. No background menu bar daemon. No Electron/WebView overhead.
 
 ## Features
 
-- **Strict Zero-Network Guarantee**: Pure read-only scanning of local JSONL logs and SQLite databases using system `libsqlite3` + SwiftUI + Swift Charts. Zero third-party dependencies, zero `URLSession` calls.
+- **Offline-First Local Scanning**: Pure read-only scanning of local JSONL logs and SQLite databases using system `libsqlite3` + SwiftUI + Swift Charts. Zero third-party dependencies, zero background network calls.
+- **Automated & On-Demand Model Pricing Updates**:
+  - Daily GitHub Actions workflow (`.github/workflows/sync-pricing.yml`) aggregates fresh model pricing from **LiteLLM** and **models.dev** into `pricing_litellm_snapshot.json`.
+  - Optional one-click **"立即更新定价"** button in Settings fetches the latest snapshot to local cache on demand (strictly offline unless clicked), with local custom price overrides always taking precedence.
 - **Claude (Multi-Account)**:
   - Auto-discovers `~/.claude`, `~/.claude-*` (e.g. `~/.claude-work`), and `~/.config/claude`.
   - Exact token breakdown (`input`, `output`, `cache_read`, `cache_write 5m/1h`), streaming chunk deduplication, `advisor_message` attribution, and per-account isolation.
@@ -17,9 +20,8 @@ No 5-hour / weekly quota polling. No OAuth token refresh. No HTTP calls. No Elec
 - **Cursor (Offline + Optional Local CSV)**:
   - Reads `~/.cursor/projects/*/agent-transcripts/**/*.jsonl` (estimated tokens + sessions), `~/.cursor/ai-tracking/ai-code-tracking.db` (exact model distribution, request counts, commit AI %), and indexed `ItemTable` daily accepted lines from `state.vscdb` (never full-scans `cursorDiskKV`).
   - Optional one-click local import of Cursor Dashboard exported Usage Events CSV (zero network, deduplicated merge).
-- **OpenUsage-Inspired Native macOS UI**:
-  - **Menu Bar Popover**: Compact 2×2 KPI cards (`Today`, `Last 31 days Cost`, `Last 31 days tokens`, `Latest tokens`) + 31-day rounded bar strip with instant bar/curve toggle.
-  - **Dashboard Window**: Interactive Swift Charts **Consumption Curves** (Daily curve, Cumulative burn curve, Bars + Curve overlay, Multi-account comparison curves with interactive hover tooltips), Token Composition bar, and per-model breakdown table.
+- **Native macOS Desktop Dashboard**:
+  - Standard macOS desktop window (Dock + Cmd+Tab, no menu bar clutter) with 2×2 KPI cards, interactive Swift Charts **Consumption Curves** (Daily curve, Cumulative burn curve, Bars + Curve overlay, Multi-account comparison curves with hover tooltips), Token Composition bar, and per-model breakdown table.
 
 ## Requirements
 
@@ -35,12 +37,20 @@ swift test
 # Build release binary and package dist/LocalUsage.app
 bash scripts/build-app.sh
 
+# Build release binary and also package dist/LocalUsage-<ver>-<arch>.dmg (+ .sha256)
+bash scripts/build-app.sh --dmg
+
 # Build and install to ~/Applications/LocalUsage.app (use --install-dir /Applications for system-wide)
 bash scripts/build-app.sh --install
 
 # Build, install, and launch immediately
 bash scripts/build-app.sh --install --open
+
+# Manually sync the bundled pricing snapshot from LiteLLM + models.dev
+python3 scripts/sync-pricing.py
 ```
+
+Pushing code changes to `main` (or pushing a `v*` tag) automatically runs tests and builds a `.dmg` via `.github/workflows/build-dmg.yml` (uploaded to Actions Artifacts and rolling `latest` Pre-release / tagged Release; daily pricing bot commits are skipped).
 
 > **Note for macOS Command Line Tools without Xcode.app**: `scripts/build-app.sh` automatically detects if `MacOSX26.5.sdk` should be used when CLT's `MacOSX27.0.sdk` omits `SwiftUIMacros`.
 

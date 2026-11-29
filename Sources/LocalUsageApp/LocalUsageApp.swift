@@ -2,29 +2,13 @@ import AppKit
 import SwiftUI
 
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
-    private var windowCloseObserver: NSObjectProtocol?
-
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Keep the app lightweight in the menu bar when no standard window is visible.
-        windowCloseObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: nil,
-            queue: .main
-        ) { _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                let hasVisibleDashboard = NSApp.windows.contains { win in
-                    win.isVisible && win.canBecomeMain && win.level == .normal
-                }
-                if !hasVisibleDashboard {
-                    NSApp.setActivationPolicy(.accessory)
-                }
-            }
-        }
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // Keep running in the menu bar after closing the Dashboard window.
-        false
+        true
     }
 }
 
@@ -34,19 +18,6 @@ struct LocalUsageApp: App {
     @State private var store = UsageStore()
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuBarPopoverView(store: store)
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "waveform.path.ecg")
-                if !store.menuBarTitle.isEmpty {
-                    Text(store.menuBarTitle)
-                        .monospacedDigit()
-                }
-            }
-        }
-        .menuBarExtraStyle(.window)
-
         Window("LocalUsage", id: "dashboard") {
             DashboardWindowView(store: store)
         }
