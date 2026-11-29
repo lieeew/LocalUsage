@@ -1,0 +1,56 @@
+# LocalUsage
+
+A lightweight, **100% offline, zero-network** native macOS SwiftUI app for tracking local AI usage across **Claude (multi-account)**, **Antigravity / AGY (multi-directory / multi-account)**, and **Cursor** — inspired by [OpenUsage](https://github.com/robinebers/openusage).
+
+No 5-hour / weekly quota polling. No OAuth token refresh. No HTTP calls. No Electron/WebView overhead.
+
+## Features
+
+- **Strict Zero-Network Guarantee**: Pure read-only scanning of local JSONL logs and SQLite databases using system `libsqlite3` + SwiftUI + Swift Charts. Zero third-party dependencies, zero `URLSession` calls.
+- **Claude (Multi-Account)**:
+  - Auto-discovers `~/.claude`, `~/.claude-*` (e.g. `~/.claude-work`), and `~/.config/claude`.
+  - Exact token breakdown (`input`, `output`, `cache_read`, `cache_write 5m/1h`), streaming chunk deduplication, `advisor_message` attribution, and per-account isolation.
+- **Antigravity / AGY (Multi-Directory / Multi-Account)**:
+  - Auto-discovers `~/.gemini/antigravity*` directories containing `conversations/*.db` (`antigravity`, `antigravity-cli`, `antigravity-ide`) and lets you add arbitrary custom directories in Settings.
+  - WAL-safe read-only SQLite scanning with protobuf decoding for both legacy embedded timestamps and newer `steps.metadata` UUID-linked timestamps.
+  - Retains 100% of tokens even for newly released / unpriced models (e.g., `gemini-4-neon`, `gemini-4-hydrogen`), with optional custom local pricing overrides.
+- **Cursor (Offline + Optional Local CSV)**:
+  - Reads `~/.cursor/projects/*/agent-transcripts/**/*.jsonl` (estimated tokens + sessions), `~/.cursor/ai-tracking/ai-code-tracking.db` (exact model distribution, request counts, commit AI %), and indexed `ItemTable` daily accepted lines from `state.vscdb` (never full-scans `cursorDiskKV`).
+  - Optional one-click local import of Cursor Dashboard exported Usage Events CSV (zero network, deduplicated merge).
+- **OpenUsage-Inspired Native macOS UI**:
+  - **Menu Bar Popover**: Compact 2×2 KPI cards (`Today`, `Last 31 days Cost`, `Last 31 days tokens`, `Latest tokens`) + 31-day rounded bar strip with instant bar/curve toggle.
+  - **Dashboard Window**: Interactive Swift Charts **Consumption Curves** (Daily curve, Cumulative burn curve, Bars + Curve overlay, Multi-account comparison curves with interactive hover tooltips), Token Composition bar, and per-model breakdown table.
+
+## Requirements
+
+- macOS 14.0+ (Sonoma or newer)
+- Xcode or Swift Command Line Tools
+
+## Build & Package `.app`
+
+```bash
+# Run unit tests
+swift test
+
+# Build release binary and package dist/LocalUsage.app
+bash scripts/build-app.sh
+
+# Open the built app
+open dist/LocalUsage.app
+```
+
+> **Note for macOS Command Line Tools without Xcode.app**: `scripts/build-app.sh` automatically detects if `MacOSX26.5.sdk` should be used when CLT's `MacOSX27.0.sdk` omits `SwiftUIMacros`.
+
+## Data Locations (Read-Only)
+
+| Provider | Default Local Sources |
+| :--- | :--- |
+| Claude | `~/.claude/projects/**/*.jsonl`, `~/.claude-*/projects/**/*.jsonl`, `~/.config/claude/projects/**/*.jsonl` |
+| Antigravity (AGY) | `~/.gemini/antigravity*/conversations/*.db` (plus custom directories in Settings) |
+| Cursor | `~/.cursor/projects/*/agent-transcripts/**/*.jsonl`, `~/.cursor/ai-tracking/ai-code-tracking.db`, `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` (`ItemTable` only) |
+
+App settings and optional imported Cursor CSV cache are stored locally at `~/Library/Application Support/LocalUsage/`.
+
+## License
+
+MIT

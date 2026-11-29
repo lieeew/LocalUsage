@@ -1,0 +1,373 @@
+import Foundation
+
+public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case claude
+    case antigravity
+    case cursor
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .claude: return "Claude"
+        case .antigravity: return "Antigravity"
+        case .cursor: return "Cursor"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .claude: return "Claude"
+        case .antigravity: return "AGY"
+        case .cursor: return "Cursor"
+        }
+    }
+}
+
+public enum DataAccuracy: String, Codable, Sendable {
+    case exactLocalLog
+    case estimatedOffline
+    case importedCSV
+    case hybridOfflineAndCSV
+
+    public var badgeLabel: String {
+        switch self {
+        case .exactLocalLog: return "本地精确"
+        case .estimatedOffline: return "离线估算"
+        case .importedCSV: return "CSV 账单"
+        case .hybridOfflineAndCSV: return "CSV + 离线"
+        }
+    }
+}
+
+public struct TrackedSource: Identifiable, Codable, Hashable, Sendable {
+    public var id: String
+    public var provider: ProviderKind
+    public var displayName: String
+    public var path: String
+    public var isEnabled: Bool
+    public var isAutoDiscovered: Bool
+
+    public init(
+        id: String,
+        provider: ProviderKind,
+        displayName: String,
+        path: String,
+        isEnabled: Bool = true,
+        isAutoDiscovered: Bool = true
+    ) {
+        self.id = id
+        self.provider = provider
+        self.displayName = displayName
+        self.path = path
+        self.isEnabled = isEnabled
+        self.isAutoDiscovered = isAutoDiscovered
+    }
+}
+
+public struct TokenUsage: Codable, Hashable, Sendable {
+    public var input: Int64
+    public var output: Int64
+    public var cacheWrite5m: Int64
+    public var cacheWrite1h: Int64
+    public var cacheRead: Int64
+    public var isFast: Bool
+
+    public init(
+        input: Int64 = 0,
+        output: Int64 = 0,
+        cacheWrite5m: Int64 = 0,
+        cacheWrite1h: Int64 = 0,
+        cacheRead: Int64 = 0,
+        isFast: Bool = false
+    ) {
+        self.input = max(0, input)
+        self.output = max(0, output)
+        self.cacheWrite5m = max(0, cacheWrite5m)
+        self.cacheWrite1h = max(0, cacheWrite1h)
+        self.cacheRead = max(0, cacheRead)
+        self.isFast = isFast
+    }
+
+    public var cacheWrite: Int64 {
+        cacheWrite5m + cacheWrite1h
+    }
+
+    public var promptTokens: Int64 {
+        input + cacheWrite5m + cacheWrite1h + cacheRead
+    }
+
+    public var total: Int64 {
+        input + output + cacheWrite5m + cacheWrite1h + cacheRead
+    }
+
+    public static let zero = TokenUsage()
+
+    public mutating func add(_ other: TokenUsage) {
+        input += other.input
+        output += other.output
+        cacheWrite5m += other.cacheWrite5m
+        cacheWrite1h += other.cacheWrite1h
+        cacheRead += other.cacheRead
+    }
+
+    public static func + (lhs: TokenUsage, rhs: TokenUsage) -> TokenUsage {
+        TokenUsage(
+            input: lhs.input + rhs.input,
+            output: lhs.output + rhs.output,
+            cacheWrite5m: lhs.cacheWrite5m + rhs.cacheWrite5m,
+            cacheWrite1h: lhs.cacheWrite1h + rhs.cacheWrite1h,
+            cacheRead: lhs.cacheRead + rhs.cacheRead
+        )
+    }
+}
+
+public struct ModelUsageRecord: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { model }
+    public var model: String
+    public var tokens: TokenUsage
+    public var costUSD: Double
+    public var hasCost: Bool
+    public var isPriced: Bool
+    public var requestCount: Int
+
+    public init(
+        model: String,
+        tokens: TokenUsage = .zero,
+        costUSD: Double = 0,
+        hasCost: Bool = false,
+        isPriced: Bool = false,
+        requestCount: Int = 0
+    ) {
+        self.model = model
+        self.tokens = tokens
+        self.costUSD = costUSD
+        self.hasCost = hasCost
+        self.isPriced = isPriced
+        self.requestCount = requestCount
+    }
+
+    public mutating func add(_ other: ModelUsageRecord) {
+        tokens.add(other.tokens)
+        costUSD += other.costUSD
+        hasCost = hasCost || other.hasCost
+        isPriced = isPriced || other.isPriced
+        requestCount += other.requestCount
+    }
+}
+
+public struct DailyUsageRecord: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { date }
+    /// Local calendar day formatted as YYYY-MM-DD.
+    public var date: String
+    public var tokens: TokenUsage
+    public var costUSD: Double
+    public var hasCost: Bool
+    public var hasUnpricedModels: Bool
+    public var requestCount: Int
+    public var models: [String: ModelUsageRecord]
+
+    public init(
+        date: String,
+        tokens: TokenUsage = .zero,
+        costUSD: Double = 0,
+        hasCost: Bool = false,
+        hasUnpricedModels: Bool = false,
+        requestCount: Int = 0,
+        models: [String: ModelUsageRecord] = [:]
+    ) {
+        self.date = date
+        self.tokens = tokens
+        self.costUSD = costUSD
+        self.hasCost = hasCost
+        self.hasUnpricedModels = hasUnpricedModels
+        self.requestCount = requestCount
+        self.models = models
+    }
+
+    public mutating func merge(_ other: DailyUsageRecord) {
+        tokens.add(other.tokens)
+        costUSD += other.costUSD
+        hasCost = hasCost || other.hasCost
+        hasUnpricedModels = hasUnpricedModels || other.hasUnpricedModels
+        requestCount += other.requestCount
+        for (modelName, usage) in other.models {
+            if var existing = models[modelName] {
+                existing.add(usage)
+                models[modelName] = existing
+            } else {
+                models[modelName] = usage
+            }
+        }
+    }
+}
+
+public struct CursorDailyLines: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { date }
+    public var date: String
+    public var tabSuggestedLines: Int
+    public var tabAcceptedLines: Int
+    public var composerSuggestedLines: Int
+    public var composerAcceptedLines: Int
+
+    public var totalAcceptedLines: Int {
+        tabAcceptedLines + composerAcceptedLines
+    }
+
+    public var totalSuggestedLines: Int {
+        tabSuggestedLines + composerSuggestedLines
+    }
+
+    public init(
+        date: String,
+        tabSuggestedLines: Int = 0,
+        tabAcceptedLines: Int = 0,
+        composerSuggestedLines: Int = 0,
+        composerAcceptedLines: Int = 0
+    ) {
+        self.date = date
+        self.tabSuggestedLines = tabSuggestedLines
+        self.tabAcceptedLines = tabAcceptedLines
+        self.composerSuggestedLines = composerSuggestedLines
+        self.composerAcceptedLines = composerAcceptedLines
+    }
+}
+
+public struct CursorCommitSummary: Codable, Hashable, Sendable {
+    public var scoredCommitCount: Int
+    public var totalLinesAdded: Int
+    public var composerLinesAdded: Int
+    public var tabLinesAdded: Int
+    public var humanLinesAdded: Int
+
+    public var aiSharePercent: Double {
+        let ai = composerLinesAdded + tabLinesAdded
+        let denom = ai + humanLinesAdded
+        guard denom > 0 else { return 0 }
+        return Double(ai) * 100.0 / Double(denom)
+    }
+
+    public init(
+        scoredCommitCount: Int = 0,
+        totalLinesAdded: Int = 0,
+        composerLinesAdded: Int = 0,
+        tabLinesAdded: Int = 0,
+        humanLinesAdded: Int = 0
+    ) {
+        self.scoredCommitCount = scoredCommitCount
+        self.totalLinesAdded = totalLinesAdded
+        self.composerLinesAdded = composerLinesAdded
+        self.tabLinesAdded = tabLinesAdded
+        self.humanLinesAdded = humanLinesAdded
+    }
+}
+
+public struct CursorOfflineExtras: Codable, Hashable, Sendable {
+    public var dailyLines: [CursorDailyLines]
+    public var commitSummary: CursorCommitSummary
+    public var transcriptSessionCount: Int
+    public var trackedHashRequestCount: Int
+    public var importedCSVRowCount: Int
+    public var importedCSVDateRange: String?
+
+    public init(
+        dailyLines: [CursorDailyLines] = [],
+        commitSummary: CursorCommitSummary = CursorCommitSummary(),
+        transcriptSessionCount: Int = 0,
+        trackedHashRequestCount: Int = 0,
+        importedCSVRowCount: Int = 0,
+        importedCSVDateRange: String? = nil
+    ) {
+        self.dailyLines = dailyLines
+        self.commitSummary = commitSummary
+        self.transcriptSessionCount = transcriptSessionCount
+        self.trackedHashRequestCount = trackedHashRequestCount
+        self.importedCSVRowCount = importedCSVRowCount
+        self.importedCSVDateRange = importedCSVDateRange
+    }
+}
+
+public struct SourceUsageSnapshot: Identifiable, Hashable, Sendable {
+    public var id: String { source.id }
+    public var source: TrackedSource
+    public var accuracy: DataAccuracy
+    public var dailyByDate: [String: DailyUsageRecord]
+    public var cursorExtras: CursorOfflineExtras?
+    public var scannedAt: Date
+    public var scanDurationMs: Int
+    public var warning: String?
+
+    public init(
+        source: TrackedSource,
+        accuracy: DataAccuracy,
+        dailyByDate: [String: DailyUsageRecord],
+        cursorExtras: CursorOfflineExtras? = nil,
+        scannedAt: Date = Date(),
+        scanDurationMs: Int = 0,
+        warning: String? = nil
+    ) {
+        self.source = source
+        self.accuracy = accuracy
+        self.dailyByDate = dailyByDate
+        self.cursorExtras = cursorExtras
+        self.scannedAt = scannedAt
+        self.scanDurationMs = scanDurationMs
+        self.warning = warning
+    }
+}
+
+public struct CustomModelRate: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { model }
+    public var model: String
+    public var inputPerMillion: Double
+    public var outputPerMillion: Double
+    public var cacheWritePerMillion: Double
+    public var cacheReadPerMillion: Double
+
+    public init(
+        model: String,
+        inputPerMillion: Double,
+        outputPerMillion: Double,
+        cacheWritePerMillion: Double? = nil,
+        cacheReadPerMillion: Double? = nil
+    ) {
+        self.model = model
+        self.inputPerMillion = inputPerMillion
+        self.outputPerMillion = outputPerMillion
+        self.cacheWritePerMillion = cacheWritePerMillion ?? inputPerMillion
+        self.cacheReadPerMillion = cacheReadPerMillion ?? (inputPerMillion * 0.1)
+    }
+}
+
+public enum MenuBarDisplayStyle: String, Codable, CaseIterable, Sendable {
+    case iconOnly
+    case todayCost
+    case todayTokens
+
+    public var label: String {
+        switch self {
+        case .iconOnly: return "仅图标"
+        case .todayCost: return "图标 + 今日费用"
+        case .todayTokens: return "图标 + 今日 Token"
+        }
+    }
+}
+
+public struct AppConfig: Codable, Hashable, Sendable {
+    public var sources: [TrackedSource]
+    public var refreshIntervalSeconds: Int
+    public var menuBarDisplayStyle: MenuBarDisplayStyle
+    public var customRates: [CustomModelRate]
+
+    public init(
+        sources: [TrackedSource] = [],
+        refreshIntervalSeconds: Int = 60,
+        menuBarDisplayStyle: MenuBarDisplayStyle = .todayCost,
+        customRates: [CustomModelRate] = []
+    ) {
+        self.sources = sources
+        self.refreshIntervalSeconds = refreshIntervalSeconds
+        self.menuBarDisplayStyle = menuBarDisplayStyle
+        self.customRates = customRates
+    }
+}
