@@ -15,13 +15,8 @@ struct ModelBreakdownCard: View {
         case requests, input, output, cacheRead, cacheWrite, total, cost
     }
 
-    /// Events without a decodable model name still count toward totals, but get no row of their own.
-    private var visibleModels: [ModelUsageRecord] {
-        models.filter { $0.model != AntigravityGenerationEvent.unknownModel }
-    }
-
     private var sortedModels: [ModelUsageRecord] {
-        visibleModels.sorted { lhs, rhs in
+        models.sorted { lhs, rhs in
             let l = sortValue(lhs), r = sortValue(rhs)
             if l != r { return l > r }
             return lhs.tokens.total > rhs.tokens.total
@@ -30,11 +25,11 @@ struct ModelBreakdownCard: View {
 
     /// Bar length follows cost when any model is priced, otherwise total tokens.
     private var usesCostForShare: Bool {
-        visibleModels.contains { $0.hasCost && $0.costUSD > 0 }
+        models.contains { $0.hasCost && $0.costUSD > 0 }
     }
 
     private var shareMax: Double {
-        let values = visibleModels.map { usesCostForShare ? $0.costUSD : Double($0.tokens.total) }
+        let values = models.map { usesCostForShare ? $0.costUSD : Double($0.tokens.total) }
         return max(values.max() ?? 0, 1e-9)
     }
 
@@ -57,7 +52,7 @@ struct ModelBreakdownCard: View {
                     .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(BrandPalette.textPrimary)
                 Spacer()
-                if let onConfigureRates, visibleModels.contains(where: { !$0.isPriced && $0.model != "cursor-estimated" }) {
+                if let onConfigureRates, models.contains(where: { !$0.isPriced && $0.model != "cursor-estimated" }) {
                     Button(t.configureUnpricedRates, action: onConfigureRates)
                         .buttonStyle(.plain)
                         .font(.system(size: 11.5, weight: .medium))
@@ -65,7 +60,7 @@ struct ModelBreakdownCard: View {
                 }
             }
 
-            if visibleModels.isEmpty {
+            if models.isEmpty {
                 Text(t.noModelsInRange)
                     .font(.system(size: 12))
                     .foregroundStyle(BrandPalette.labelMuted)

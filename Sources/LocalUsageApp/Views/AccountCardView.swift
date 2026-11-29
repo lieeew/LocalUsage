@@ -128,8 +128,7 @@ struct AccountCardView: View {
                 )
                 kpiCell(
                     label: t.kpiWindowCost(days: summary.windowDays),
-                    value: UsageFormat.cost(summary.windowCostUSD, hasCost: summary.hasWindowCost),
-                    mutedNote: summary.hasUnpricedModels ? t.unpricedNote(hasWindowCost: summary.hasWindowCost) : nil
+                    value: UsageFormat.cost(summary.windowCostUSD, hasCost: summary.hasWindowCost)
                 )
             }
             GridRow {
@@ -145,19 +144,12 @@ struct AccountCardView: View {
         }
     }
 
-    private func kpiCell(label: String, value: String, mutedNote: String? = nil) -> some View {
+    private func kpiCell(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(label)
-                    .font(.system(size: compact ? 11 : 12, weight: .regular))
-                    .foregroundStyle(BrandPalette.labelMuted)
-                    .lineLimit(1)
-                if let mutedNote {
-                    Text(mutedNote)
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(Color.orange.opacity(0.85))
-                }
-            }
+            Text(label)
+                .font(.system(size: compact ? 11 : 12, weight: .regular))
+                .foregroundStyle(BrandPalette.labelMuted)
+                .lineLimit(1)
             Text(value)
                 .font(.system(size: compact ? 19 : 24, weight: .semibold, design: .rounded))
                 .monospacedDigit()

@@ -147,13 +147,6 @@ struct L10n {
         return t("Latest tokens", "最近活跃 Token")
     }
 
-    func unpricedNote(hasWindowCost: Bool) -> String {
-        if hasWindowCost {
-            return t("+unpriced", "+未定价")
-        }
-        return t("unpriced", "未定价")
-    }
-
     // MARK: - Consumption Curve
 
     var consumptionCurveTitle: String { t("Consumption Curve", "消耗曲线") }

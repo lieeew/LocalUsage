@@ -205,7 +205,7 @@ final class UsageStore {
         var models = Set<String>()
         for snap in enabledSnapshots {
             for rec in snap.dailyByDate.values {
-                for (name, m) in rec.models where !m.isPriced && name != "cursor-estimated" && name != "unattributed" && name != AntigravityGenerationEvent.unknownModel {
+                for (name, m) in rec.models where !m.isPriced && name != "cursor-estimated" && name != "unattributed" {
                     models.insert(name)
                 }
             }
