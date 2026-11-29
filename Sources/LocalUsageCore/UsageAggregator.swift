@@ -70,7 +70,7 @@ public enum UsageAggregator {
 
     public static func summarize(
         dailyByDate: [String: DailyUsageRecord],
-        windowDays: Int = 31,
+        windowDays: Int = 30,
         endingOn now: Date = Date(),
         calendar: Calendar = .current
     ) -> UsageSummaryMetrics {
@@ -173,7 +173,7 @@ public enum UsageAggregator {
 
     public static func multiSourceSeries(
         snapshots: [SourceUsageSnapshot],
-        windowDays: Int = 31,
+        windowDays: Int = 30,
         endingOn now: Date = Date(),
         calendar: Calendar = .current
     ) -> [MultiSeriesPoint] {

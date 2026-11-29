@@ -67,7 +67,7 @@ enum UsageFormat {
 }
 
 enum BrandPalette {
-    /// Signature ocean teal matching the reference 31-day bar chart.
+    /// Signature ocean teal matching the reference 30-day bar chart.
     static let overviewTeal = Color(red: 0.20, green: 0.58, blue: 0.72)
     static let claudeAccent = Color(red: 0.87, green: 0.49, blue: 0.35)
     static let claudeSecondary = Color(red: 0.94, green: 0.67, blue: 0.36)

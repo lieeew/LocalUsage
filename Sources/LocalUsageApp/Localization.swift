@@ -107,7 +107,7 @@ struct L10n {
     var panelIdleToday: String { t("No usage today", "今日无用量") }
     var panelScanning: String { t("Scanning…", "正在扫描…") }
     var panelNoSources: String { t("No enabled sources", "没有启用的数据源") }
-    var metricLast31Days: String { t("Last 31 Days", "近 31 天") }
+    var metricLast30Days: String { t("Last 30 Days", "近 30 天") }
     var metricRequests: String { t("Requests", "请求数") }
     var moreMenu: String { t("More", "更多") }
     var tokensUnit: String { t("tokens", "Token") }

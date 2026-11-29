@@ -69,7 +69,7 @@ final class UsageStore {
     var isScanning: Bool = false
     var lastUpdated: Date?
     var lastTotalDurationMs: Int = 0
-    var selectedDays: Int = 31 {
+    var selectedDays: Int = 30 {
         didSet {
             if oldValue != selectedDays { recomputeDerived() }
         }
@@ -97,7 +97,7 @@ final class UsageStore {
     private var windowSummaries: [String: UsageSummaryMetrics] = [:]
     private var sidebarSummaries: [String: UsageSummaryMetrics] = [:]
 
-    static let sidebarWindowDays = 31
+    static let sidebarWindowDays = 30
 
     var language: AppLanguage {
         config.language
@@ -166,7 +166,7 @@ final class UsageStore {
             ?? UsageAggregator.summarize(dailyByDate: snapshot.dailyByDate, windowDays: selectedDays)
     }
 
-    /// Fixed 31-day summary used by the sidebar badges.
+    /// Fixed 30-day summary used by the sidebar badges.
     func sidebarSummary(for snapshot: SourceUsageSnapshot) -> UsageSummaryMetrics {
         sidebarSummaries[snapshot.source.id]
             ?? UsageAggregator.summarize(dailyByDate: snapshot.dailyByDate, windowDays: Self.sidebarWindowDays)

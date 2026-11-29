@@ -56,7 +56,7 @@ public enum DateUtils {
     }
 
     /// Returns an ordered array of consecutive local day keys ending on `endDate` (inclusive),
-    /// with total length `days` (e.g., 31 returns [today-30d, ..., today]).
+    /// with total length `days` (e.g., 30 returns [today-29d, ..., today]).
     public static func trailingDayKeys(days: Int, endingOn endDate: Date = Date(), calendar: Calendar = .current) -> [String] {
         guard days > 0 else { return [] }
         let startOfEnd = calendar.startOfDay(for: endDate)

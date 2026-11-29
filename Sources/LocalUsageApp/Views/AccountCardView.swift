@@ -2,7 +2,7 @@ import Charts
 import SwiftUI
 import LocalUsageCore
 
-/// Replicates the dark translucent 2x2 KPI + 31-day rounded bar strip card (with optional smooth curve toggle).
+/// Replicates the dark translucent 2x2 KPI + 30-day rounded bar strip card (with optional smooth curve toggle).
 struct AccountCardView: View {
     let title: String
     let subtitle: String?
@@ -26,7 +26,7 @@ struct AccountCardView: View {
 
     private var useTokensForBars: Bool {
         // When a provider/account has no priced models (e.g. Gemini 4 preview without custom rate),
-        // plot tokens so the 31-day activity strip is still vividly populated!
+        // plot tokens so the 30-day activity strip is still vividly populated!
         !summary.hasWindowCost || summary.windowCostUSD <= 0
     }
 

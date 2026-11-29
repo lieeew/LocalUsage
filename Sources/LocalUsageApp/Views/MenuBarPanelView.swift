@@ -255,7 +255,7 @@ struct MenuBarPanelView: View {
                     secondary: s.hasTodayCost ? UsageFormat.compactTokens(s.todayTokens) : nil
                 )
                 MetricRow(
-                    label: t.metricLast31Days,
+                    label: t.metricLast30Days,
                     fraction: share(windowValue(s), of: windowValue(overall)),
                     value: s.hasWindowCost ? UsageFormat.cost(s.windowCostUSD) : UsageFormat.compactTokens(s.windowTokens),
                     secondary: s.hasWindowCost ? UsageFormat.compactTokens(s.windowTokens) : nil

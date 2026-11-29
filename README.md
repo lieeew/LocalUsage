@@ -15,7 +15,7 @@ No 5-hour / weekly quota polling. No OAuth token refresh. No Electron/WebView ov
 ## Screenshots
 
 ### Overview Dashboard
-OpenUsage-inspired neutral cards with 2×2 KPI summary, 31-day activity strip, pill range & chart-mode controls, interactive consumption curves, and capsule token composition across all enabled local sources.
+OpenUsage-inspired neutral cards with 2×2 KPI summary, 30-day activity strip, pill range & chart-mode controls, interactive consumption curves, and capsule token composition across all enabled local sources.
 
 <p align="center">
   <img src="docs/assets/screenshot-overview.png" alt="LocalUsage Overview Dashboard" width="100%" />
