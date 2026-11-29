@@ -62,18 +62,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-SDK_FLAGS=()
+SWIFT_BUILD_ARGS=(-c release)
 if [[ -z "${SDKROOT:-}" ]] && [[ ! -d "/Applications/Xcode.app" ]] && [[ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]]; then
   export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
-  SDK_FLAGS=(--sdk "$SDKROOT")
+  SWIFT_BUILD_ARGS+=(--sdk "$SDKROOT")
   echo "Using CommandLineTools MacOSX26.5.sdk (avoids CLT MacOSX27 missing SwiftUIMacros plugin)"
 fi
 
 echo "[1/5] Building release binary..."
 cd "$ROOT_DIR"
-swift build -c release "${SDK_FLAGS[@]}"
+swift build "${SWIFT_BUILD_ARGS[@]}"
 
-BIN_DIR="$(swift build -c release "${SDK_FLAGS[@]}" --show-bin-path)"
+BIN_DIR="$(swift build "${SWIFT_BUILD_ARGS[@]}" --show-bin-path)"
 EXECUTABLE_PATH="$BIN_DIR/$APP_NAME"
 RESOURCE_BUNDLE_PATH="$BIN_DIR/${APP_NAME}_LocalUsageCore.bundle"
 
