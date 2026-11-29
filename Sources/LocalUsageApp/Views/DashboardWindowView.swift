@@ -13,6 +13,8 @@ struct DashboardWindowView: View {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(BrandPalette.windowBackground)
+                .overlay(alignment: .top) { statusToast }
+                .animation(.easeInOut(duration: 0.2), value: store.statusNotice)
         }
         .preferredColorScheme(.dark)
         .environment(\.appLanguage, store.language)
@@ -95,7 +97,11 @@ struct DashboardWindowView: View {
     private var detailContent: some View {
         switch store.selectedNav {
         case .overview:
-            overviewDetailView
+            if store.config.sources.contains(where: \.isEnabled) {
+                overviewDetailView
+            } else {
+                emptyStateView
+            }
         case .source(let sid):
             if let snap = store.snapshot(for: sid) {
                 sourceDetailView(snap)
@@ -175,6 +181,53 @@ struct DashboardWindowView: View {
         }
     }
 
+    private var emptyStateView: some View {
+        let t = store.l10n
+        return ContentUnavailableView {
+            Label(t.emptyStateTitle, systemImage: "tray")
+        } description: {
+            Text(t.emptyStateMessage)
+        } actions: {
+            HStack {
+                Button(t.rediscoverButton) { store.rediscoverSources() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(BrandPalette.overviewTeal)
+                Button(t.addClaudeDir) { store.addCustomSource(provider: .claude) }
+                Button(t.addAGYDir) { store.addCustomSource(provider: .antigravity) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusToast: some View {
+        if let notice = store.statusNotice {
+            HStack(spacing: 8) {
+                Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(notice.isError ? Color.orange : Color.green)
+                Text(store.l10n.statusText(notice))
+                    .font(.system(size: 12))
+                    .foregroundStyle(BrandPalette.textPrimary)
+                    .lineLimit(2)
+                Button {
+                    store.statusNotice = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(BrandPalette.labelMuted)
+                }
+                .buttonStyle(.plain)
+                .help(store.l10n.dismissButton)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(BrandPalette.tooltipFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(BrandPalette.cardBorder, lineWidth: 1))
+            .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 4)
+            .padding(.top, 12)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
     private func sourceDetailView(_ snap: SourceUsageSnapshot) -> some View {
         let t = store.l10n
         let summary = store.summary(for: snap)
@@ -247,6 +300,16 @@ struct DashboardWindowView: View {
                 Text(subtitle)
                     .font(.system(size: 11.5))
                     .foregroundStyle(BrandPalette.labelMuted)
+                if let updated = store.lastUpdated {
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        Text(t.lastUpdatedLine(
+                            relative: UsageFormat.relativeTime(updated, language: store.language),
+                            durationMs: store.lastTotalDurationMs
+                        ))
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(BrandPalette.labelMuted.opacity(0.8))
+                    }
+                }
             }
 
             Spacer()
@@ -282,6 +345,8 @@ struct DashboardWindowView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.regular)
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(store.isScanning)
         }
     }
 

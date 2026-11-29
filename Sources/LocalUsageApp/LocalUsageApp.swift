@@ -23,5 +23,13 @@ struct LocalUsageApp: App {
         }
         .defaultSize(width: 1020, height: 700)
         .windowStyle(.titleBar)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button(store.l10n.sidebarSettings) {
+                    store.selectedNav = .settings
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+        }
     }
 }

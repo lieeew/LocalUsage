@@ -78,7 +78,9 @@ final class UsageStore {
     var curveMode: CurveDisplayMode = .barsAndCurve
     var compareByAccount: Bool = false
     var selectedNav: DashboardNavItem = .overview
-    var statusNotice: StatusNotice?
+    var statusNotice: StatusNotice? {
+        didSet { scheduleNoticeDismissal() }
+    }
     var launchAtLogin: Bool = false
     var isSyncingPricing: Bool = false
     var isRebuildingCache: Bool = false
@@ -104,14 +106,11 @@ final class UsageStore {
         L10n(config.language)
     }
 
-    var statusMessage: String? {
-        statusNotice.map { l10n.statusText($0) }
-    }
-
     private let cacheStore: UsageCacheStore
     private let scanners: [ProviderKind: any UsageScanning]
     @ObservationIgnored private var refreshTimer: Timer?
     @ObservationIgnored private var pendingRefresh = false
+    @ObservationIgnored private var noticeDismissTask: Task<Void, Never>?
 
     init() {
         let store = UsageCacheStore()
@@ -421,6 +420,17 @@ final class UsageStore {
         } catch {
             statusNotice = .launchAtLoginFailed(error.localizedDescription)
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        }
+    }
+
+    private func scheduleNoticeDismissal() {
+        noticeDismissTask?.cancel()
+        guard let notice = statusNotice else { return }
+        let seconds: UInt64 = notice.isError ? 8 : 4
+        noticeDismissTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard !Task.isCancelled, let self, self.statusNotice == notice else { return }
+            self.statusNotice = nil
         }
     }
 

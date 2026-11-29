@@ -25,6 +25,13 @@ enum StatusNotice: Equatable {
     case cacheRebuilt
     case launchAtLoginFailed(String)
 
+    var isError: Bool {
+        switch self {
+        case .csvImportFailed, .pricingSyncFailed, .launchAtLoginFailed, .directoryAlreadyTracked: return true
+        default: return false
+        }
+    }
+
     static func == (lhs: StatusNotice, rhs: StatusNotice) -> Bool {
         switch (lhs, rhs) {
         case (.rediscovered(let a), .rediscovered(let b)): return a == b
@@ -98,6 +105,20 @@ struct L10n {
         language == .zhHans ? "\(days) 天" : "\(days)d"
     }
     var refreshButton: String { t("Refresh", "刷新") }
+
+    func lastUpdatedLine(relative: String, durationMs: Int) -> String {
+        language == .zhHans ? "更新于 \(relative) · 耗时 \(durationMs)ms" : "Updated \(relative) · \(durationMs)ms"
+    }
+
+    // MARK: - Empty State
+
+    var emptyStateTitle: String { t("No usage sources yet", "还没有可用的数据源") }
+    var emptyStateMessage: String {
+        t(
+            "Re-scan the default locations or add a Claude / AGY / Cursor data directory to start tracking usage.",
+            "重新扫描默认位置，或手动添加 Claude / AGY / Cursor 数据目录即可开始统计用量。"
+        )
+    }
 
     // MARK: - Account Card
 

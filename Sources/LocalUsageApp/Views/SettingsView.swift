@@ -25,20 +25,6 @@ struct SettingsView: View {
                     Spacer()
                 }
 
-                if let msg = store.statusMessage {
-                    HStack {
-                        Image(systemName: "info.circle.fill").foregroundStyle(BrandPalette.overviewTeal)
-                        Text(msg).font(.system(size: 12)).foregroundStyle(BrandPalette.textPrimary)
-                        Spacer()
-                        Button(t.dismissButton) { store.statusNotice = nil }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11))
-                            .foregroundStyle(BrandPalette.labelMuted)
-                    }
-                    .padding(10)
-                    .background(BrandPalette.overviewTeal.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-                }
-
                 generalSection
                 sourcesSection
                 cacheSection
