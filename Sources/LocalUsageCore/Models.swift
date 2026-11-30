@@ -60,6 +60,14 @@ public enum AppAppearance: String, Codable, CaseIterable, Identifiable, Sendable
     public var id: String { rawValue }
 }
 
+/// What the menu bar title shows for today's usage.
+public enum MenuBarMetric: String, Codable, CaseIterable, Identifiable, Sendable {
+    case cost
+    case tokens
+
+    public var id: String { rawValue }
+}
+
 public enum DataAccuracy: String, Codable, Sendable {
     case exactLocalLog
     case estimatedOffline
@@ -437,6 +445,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var language: AppLanguage
     public var appearance: AppAppearance
     public var showMenuBarExtra: Bool
+    public var menuBarMetric: MenuBarMetric
     public var dailyReportEnabled: Bool
     /// Local time-of-day for the daily report notification, in minutes after midnight.
     public var dailyReportMinutes: Int
@@ -466,6 +475,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         case language
         case appearance
         case showMenuBarExtra
+        case menuBarMetric
         case dailyReportEnabled
         case dailyReportMinutes
     }
@@ -477,6 +487,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         language: AppLanguage = .systemDefault(),
         appearance: AppAppearance = .system,
         showMenuBarExtra: Bool = true,
+        menuBarMetric: MenuBarMetric = .cost,
         dailyReportEnabled: Bool = true,
         dailyReportMinutes: Int = AppConfig.defaultDailyReportMinutes
     ) {
@@ -486,6 +497,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.language = language
         self.appearance = appearance
         self.showMenuBarExtra = showMenuBarExtra
+        self.menuBarMetric = menuBarMetric
         self.dailyReportEnabled = dailyReportEnabled
         self.dailyReportMinutes = Self.clampedDailyReportMinutes(dailyReportMinutes)
     }
@@ -500,6 +512,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.language = (try? container.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? .systemDefault()
         self.appearance = (try? container.decodeIfPresent(AppAppearance.self, forKey: .appearance)) ?? .system
         self.showMenuBarExtra = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarExtra) ?? true
+        self.menuBarMetric = (try? container.decodeIfPresent(MenuBarMetric.self, forKey: .menuBarMetric)) ?? .cost
         self.dailyReportEnabled = try container.decodeIfPresent(Bool.self, forKey: .dailyReportEnabled) ?? true
         self.dailyReportMinutes = Self.clampedDailyReportMinutes(
             try container.decodeIfPresent(Int.self, forKey: .dailyReportMinutes) ?? Self.defaultDailyReportMinutes

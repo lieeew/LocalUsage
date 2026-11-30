@@ -236,6 +236,26 @@ struct SettingsView: View {
                 .onChange(of: store.config.showMenuBarExtra) { _, _ in
                     store.saveConfigOnly()
                 }
+
+                if store.config.showMenuBarExtra {
+                    HStack {
+                        Text(t.menuBarMetricLabel)
+                            .font(.system(size: 13))
+                            .foregroundStyle(BrandPalette.textPrimary)
+                        Spacer()
+                        Picker(t.menuBarMetricLabel, selection: $store.config.menuBarMetric) {
+                            ForEach(MenuBarMetric.allCases) { metric in
+                                Text(t.menuBarMetricName(metric)).tag(metric)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 140)
+                        .onChange(of: store.config.menuBarMetric) { _, _ in
+                            store.saveConfigOnly()
+                        }
+                    }
+                }
             }
         }
     }

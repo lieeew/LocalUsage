@@ -90,4 +90,15 @@ struct DailyReportTests {
         #expect(decoded.dailyReportMinutes == 17 * 60 + 45)
         #expect(!decoded.dailyReportEnabled)
     }
+
+    @Test("Menu bar metric defaults to cost and round-trips")
+    func menuBarMetricConfig() throws {
+        let json = #"{"sources":[],"refreshIntervalSeconds":60}"#
+        #expect(try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8)).menuBarMetric == .cost)
+
+        var custom = AppConfig()
+        custom.menuBarMetric = .tokens
+        let decoded = try JSONDecoder().decode(AppConfig.self, from: JSONEncoder().encode(custom))
+        #expect(decoded.menuBarMetric == .tokens)
+    }
 }

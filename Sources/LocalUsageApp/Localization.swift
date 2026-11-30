@@ -261,6 +261,15 @@ struct L10n {
     var customIntervalHint: String { t("1–1440 minutes (max 24 hours)", "1–1440 分钟（最长 24 小时）") }
     var manualOnly: String { t("Manual only", "仅手动刷新") }
     var showMenuBarLabel: String { t("Show today's usage in the menu bar", "在菜单栏显示今日用量") }
+    var menuBarMetricLabel: String { t("Menu bar shows", "菜单栏显示") }
+
+    func menuBarMetricName(_ metric: MenuBarMetric) -> String {
+        switch metric {
+        case .cost: return t("Cost", "金额")
+        case .tokens: return t("Tokens", "Token")
+        }
+    }
+
     var appearanceLabel: String { t("Appearance", "外观") }
 
     func appearanceName(_ appearance: AppAppearance) -> String {
