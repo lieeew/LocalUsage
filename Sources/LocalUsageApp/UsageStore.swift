@@ -178,10 +178,11 @@ final class UsageStore {
             ?? UsageAggregator.summarize(dailyByDate: snapshot.dailyByDate, windowDays: Self.sidebarWindowDays)
     }
 
-    /// Short text for the menu bar: today's cost when priced, otherwise today's tokens.
+    /// Short text for the menu bar: today's cost or tokens per `config.menuBarMetric`; tokens when nothing is priced.
     var menuBarTitle: String {
         let s = sidebarOverview
-        return s.hasWindowCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens)
+        let showsCost = config.menuBarMetric == .cost && s.hasWindowCost
+        return showsCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens)
     }
 
     private func recomputeDerived() {

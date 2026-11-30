@@ -130,9 +130,9 @@ struct MenuBarPanelView: View {
         let t = store.l10n
         let s = overall
         let headline = usesCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens)
-        let windowLine = usesCost
-            ? "\(UsageFormat.cost(s.windowCostUSD)) · \(tokensText(s.windowTokens))"
-            : tokensText(s.windowTokens)
+        // Headline already shows today's tokens when cost is unavailable, so fall back to the window total then.
+        let sideLabel = usesCost ? t.kpiTodayTokens : t.rangeDays(UsageStore.sidebarWindowDays)
+        let sideValue = tokensText(usesCost ? s.todayTokens : s.windowTokens)
 
         return HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
@@ -145,10 +145,10 @@ struct MenuBarPanelView: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text(t.rangeDays(UsageStore.sidebarWindowDays))
+                Text(sideLabel)
                     .font(.system(size: 11.5))
                     .foregroundStyle(BrandPalette.labelMuted)
-                Text(windowLine)
+                Text(sideValue)
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundStyle(BrandPalette.ink(0.78))
             }
