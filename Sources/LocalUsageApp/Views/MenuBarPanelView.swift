@@ -129,32 +129,52 @@ struct MenuBarPanelView: View {
     private var overviewHeader: some View {
         let t = store.l10n
         let s = overall
-        let headline = usesCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens)
-        let windowLine = usesCost
-            ? "\(UsageFormat.cost(s.windowCostUSD)) · \(tokensText(s.windowTokens))"
-            : tokensText(s.windowTokens)
 
-        return HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(t.totalConsumptionTitle)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(BrandPalette.labelMuted)
-                Text(headline)
-                    .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(BrandPalette.textPrimary)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(t.rangeDays(UsageStore.sidebarWindowDays))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(BrandPalette.labelMuted)
-                Text(windowLine)
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(BrandPalette.ink(0.78))
-            }
+        return HStack(alignment: .lastTextBaseline) {
+            headerStat(
+                label: t.totalConsumptionTitle,
+                cost: s.todayCostUSD,
+                tokens: s.todayTokens,
+                alignment: .leading,
+                valueFont: .system(size: 26, weight: .semibold, design: .rounded),
+                valueColor: BrandPalette.textPrimary
+            )
+            Spacer(minLength: 12)
+            headerStat(
+                label: t.metricLast30Days,
+                cost: s.windowCostUSD,
+                tokens: s.windowTokens,
+                alignment: .trailing,
+                valueFont: .system(size: 20, weight: .semibold, design: .rounded),
+                valueColor: BrandPalette.ink(0.78)
+            )
         }
         .padding(12)
         .groupCardStyle()
+    }
+
+    /// Label, primary value (cost when priced, otherwise tokens) and, when priced, a muted token line.
+    private func headerStat(
+        label: String,
+        cost: Double,
+        tokens: Int64,
+        alignment: HorizontalAlignment,
+        valueFont: Font,
+        valueColor: Color
+    ) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            Text(label)
+                .font(.system(size: 11.5))
+                .foregroundStyle(BrandPalette.labelMuted)
+            Text(usesCost ? UsageFormat.cost(cost) : UsageFormat.compactTokens(tokens))
+                .font(valueFont.monospacedDigit())
+                .foregroundStyle(valueColor)
+            if usesCost {
+                Text(tokensText(tokens))
+                    .font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(BrandPalette.labelMuted)
+            }
+        }
     }
 
     private func activeRow(_ snap: SourceUsageSnapshot, summary s: UsageSummaryMetrics, fraction: Double) -> some View {
