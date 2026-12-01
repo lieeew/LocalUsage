@@ -130,28 +130,31 @@ struct MenuBarPanelView: View {
         let t = store.l10n
         let s = overall
         let headline = usesCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens)
-        // Headline already shows today's tokens when cost is unavailable, so fall back to the window total then.
-        let sideLabel = usesCost ? t.kpiTodayTokens : t.kpiWindowTokens(days: UsageStore.sidebarWindowDays)
-        let sideValue = UsageFormat.compactTokens(usesCost ? s.todayTokens : s.windowTokens)
+        let windowLine = usesCost
+            ? "\(UsageFormat.cost(s.windowCostUSD)) · \(tokensText(s.windowTokens))"
+            : tokensText(s.windowTokens)
 
         return HStack(alignment: .firstTextBaseline) {
-            headerStat(label: t.totalConsumptionTitle, value: headline, alignment: .leading, color: BrandPalette.textPrimary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.totalConsumptionTitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(BrandPalette.labelMuted)
+                Text(headline)
+                    .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(BrandPalette.textPrimary)
+            }
             Spacer()
-            headerStat(label: sideLabel, value: sideValue, alignment: .trailing, color: BrandPalette.ink(0.78))
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(t.rangeDays(UsageStore.sidebarWindowDays))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(BrandPalette.labelMuted)
+                Text(windowLine)
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(BrandPalette.ink(0.78))
+            }
         }
         .padding(12)
         .groupCardStyle()
-    }
-
-    private func headerStat(label: String, value: String, alignment: HorizontalAlignment, color: Color) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
-            Text(label)
-                .font(.system(size: 11.5))
-                .foregroundStyle(BrandPalette.labelMuted)
-            Text(value)
-                .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(color)
-        }
     }
 
     private func activeRow(_ snap: SourceUsageSnapshot, summary s: UsageSummaryMetrics, fraction: Double) -> some View {
