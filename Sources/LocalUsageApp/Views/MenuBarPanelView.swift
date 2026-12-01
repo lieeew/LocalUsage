@@ -129,28 +129,51 @@ struct MenuBarPanelView: View {
     private var overviewHeader: some View {
         let t = store.l10n
         let s = overall
-        let headline = usesCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens)
-        // Headline already shows today's tokens when cost is unavailable, so fall back to the window total then.
-        let sideLabel = usesCost ? t.kpiTodayTokens : t.kpiWindowTokens(days: UsageStore.sidebarWindowDays)
-        let sideValue = UsageFormat.compactTokens(usesCost ? s.todayTokens : s.windowTokens)
 
-        return HStack(alignment: .firstTextBaseline) {
-            headerStat(label: t.totalConsumptionTitle, value: headline, alignment: .leading, color: BrandPalette.textPrimary)
-            Spacer()
-            headerStat(label: sideLabel, value: sideValue, alignment: .trailing, color: BrandPalette.ink(0.78))
+        return HStack(alignment: .lastTextBaseline) {
+            headerStat(
+                label: t.totalConsumptionTitle,
+                cost: s.todayCostUSD,
+                tokens: s.todayTokens,
+                alignment: .leading,
+                valueFont: .system(size: 26, weight: .semibold, design: .rounded),
+                valueColor: BrandPalette.textPrimary
+            )
+            Spacer(minLength: 12)
+            headerStat(
+                label: t.metricLast30Days,
+                cost: s.windowCostUSD,
+                tokens: s.windowTokens,
+                alignment: .trailing,
+                valueFont: .system(size: 20, weight: .semibold, design: .rounded),
+                valueColor: BrandPalette.ink(0.78)
+            )
         }
         .padding(12)
         .groupCardStyle()
     }
 
-    private func headerStat(label: String, value: String, alignment: HorizontalAlignment, color: Color) -> some View {
+    /// Label, primary value (cost when priced, otherwise tokens) and, when priced, a muted token line.
+    private func headerStat(
+        label: String,
+        cost: Double,
+        tokens: Int64,
+        alignment: HorizontalAlignment,
+        valueFont: Font,
+        valueColor: Color
+    ) -> some View {
         VStack(alignment: alignment, spacing: 2) {
             Text(label)
                 .font(.system(size: 11.5))
                 .foregroundStyle(BrandPalette.labelMuted)
-            Text(value)
-                .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(color)
+            Text(usesCost ? UsageFormat.cost(cost) : UsageFormat.compactTokens(tokens))
+                .font(valueFont.monospacedDigit())
+                .foregroundStyle(valueColor)
+            if usesCost {
+                Text(tokensText(tokens))
+                    .font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(BrandPalette.labelMuted)
+            }
         }
     }
 
