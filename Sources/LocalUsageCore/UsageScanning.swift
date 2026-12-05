@@ -25,6 +25,12 @@ extension CursorLocalScanner: UsageScanning {
     }
 }
 
+extension GrokScanner: UsageScanning {
+    public func scanUsage(source: TrackedSource, daysBack: Int, pricing: PricingCatalog) -> SourceUsageSnapshot {
+        scan(source: source, daysBack: daysBack, pricing: pricing)
+    }
+}
+
 public enum ScannerRegistry {
     /// Scan horizon in days; covers the largest dashboard range (90d) plus a small buffer.
     public static let scanDaysBack = 95
@@ -33,7 +39,8 @@ public enum ScannerRegistry {
         [
             .claude: ClaudeScanner(cacheStore: cacheStore),
             .antigravity: AntigravityScanner(cacheStore: cacheStore),
-            .cursor: CursorLocalScanner(cacheStore: cacheStore)
+            .cursor: CursorLocalScanner(cacheStore: cacheStore),
+            .grok: GrokScanner()
         ]
     }
 }

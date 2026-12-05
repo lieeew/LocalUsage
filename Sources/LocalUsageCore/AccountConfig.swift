@@ -140,7 +140,37 @@ public enum AccountConfigManager {
             }
         }
 
-        // 3. Cursor standard local directory
+        // 3. Grok homes: ~/.grok, ~/.grok-*
+        let defaultGrok = homeDirectory.appendingPathComponent(".grok")
+        if hasSessionsDir(defaultGrok, fm: fm) {
+            appendUnique(TrackedSource(
+                id: "grok:default",
+                provider: .grok,
+                displayName: "Grok",
+                path: defaultGrok.path,
+                isEnabled: true,
+                isAutoDiscovered: true
+            ))
+        }
+
+        if let homeEntries = try? fm.contentsOfDirectory(at: homeDirectory, includingPropertiesForKeys: [.isDirectoryKey], options: []) {
+            let extraGrokDirs = homeEntries
+                .filter { $0.lastPathComponent.hasPrefix(".grok-") }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for dir in extraGrokDirs where hasSessionsDir(dir, fm: fm) {
+                let rawSuffix = String(dir.lastPathComponent.dropFirst(".grok-".count))
+                appendUnique(TrackedSource(
+                    id: "grok:\(rawSuffix.lowercased())",
+                    provider: .grok,
+                    displayName: "Grok (\(prettifyLabel(rawSuffix)))",
+                    path: dir.path,
+                    isEnabled: true,
+                    isAutoDiscovered: true
+                ))
+            }
+        }
+
+        // 4. Cursor standard local directory
         let cursorDir = homeDirectory.appendingPathComponent(".cursor")
         let cursorStateDB = homeDirectory.appendingPathComponent("Library/Application Support/Cursor/User/globalStorage/state.vscdb")
         if fm.fileExists(atPath: cursorDir.path) || fm.fileExists(atPath: cursorStateDB.path) {
@@ -155,6 +185,12 @@ public enum AccountConfigManager {
         }
 
         return sources
+    }
+
+    private static func hasSessionsDir(_ dir: URL, fm: FileManager) -> Bool {
+        var isDir: ObjCBool = false
+        let sessions = dir.appendingPathComponent("agent-host/sessions")
+        return fm.fileExists(atPath: sessions.path, isDirectory: &isDir) && isDir.boolValue
     }
 
     private static func hasProjectsDir(_ dir: URL, fm: FileManager) -> Bool {

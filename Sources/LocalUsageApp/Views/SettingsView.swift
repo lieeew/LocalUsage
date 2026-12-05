@@ -61,6 +61,14 @@ struct SettingsView: View {
                     .controlSize(.small)
 
                     Button {
+                        store.addCustomSource(provider: .grok)
+                    } label: {
+                        Label(t.addGrokDir, systemImage: "plus")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button {
                         store.rediscoverSources()
                     } label: {
                         Label(t.rediscoverButton, systemImage: "magnifyingglass")

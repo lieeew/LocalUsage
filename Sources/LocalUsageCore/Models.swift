@@ -4,6 +4,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
     case claude
     case antigravity
     case cursor
+    case grok
 
     public var id: String { rawValue }
 
@@ -12,6 +13,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
         case .claude: return "Claude"
         case .antigravity: return "Antigravity"
         case .cursor: return "Cursor"
+        case .grok: return "Grok"
         }
     }
 
@@ -20,6 +22,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
         case .claude: return "Claude"
         case .antigravity: return "AGY"
         case .cursor: return "Cursor"
+        case .grok: return "Grok"
         }
     }
 }
@@ -210,9 +213,10 @@ public struct ModelUsageRecord: Codable, Hashable, Sendable, Identifiable {
         requestCount += other.requestCount
     }
 
-    public mutating func record(tokens eventTokens: TokenUsage, cost: Double?) {
+    public mutating func record(tokens eventTokens: TokenUsage, cost: Double?, requests: Int = 1) {
+        let count = max(0, requests)
         tokens.add(eventTokens)
-        requestCount += 1
+        requestCount += count
         if let cost {
             costUSD += cost
             hasCost = true
@@ -267,16 +271,18 @@ public struct DailyUsageRecord: Codable, Hashable, Sendable, Identifiable {
 
     /// Accumulates one usage event into the day and its per-model row in place.
     /// A `nil` cost marks the day as containing unpriced usage.
-    public mutating func record(model: String, tokens eventTokens: TokenUsage, cost: Double?) {
+    /// `requests` is the number of model calls bundled into this event.
+    public mutating func record(model: String, tokens eventTokens: TokenUsage, cost: Double?, requests: Int = 1) {
+        let count = max(0, requests)
         tokens.add(eventTokens)
-        requestCount += 1
+        requestCount += count
         if let cost {
             costUSD += cost
             hasCost = true
         } else {
             hasUnpricedModels = true
         }
-        models[model, default: ModelUsageRecord(model: model)].record(tokens: eventTokens, cost: cost)
+        models[model, default: ModelUsageRecord(model: model)].record(tokens: eventTokens, cost: cost, requests: count)
     }
 }
 
@@ -368,6 +374,7 @@ public struct CursorOfflineExtras: Codable, Hashable, Sendable {
 public enum SourceWarning: Codable, Hashable, Sendable {
     case missingProjectsDirectory
     case missingConversationsDirectory
+    case missingSessionsDirectory
     case custom(String)
 
     public func message(language: AppLanguage) -> String {
@@ -380,6 +387,10 @@ public enum SourceWarning: Codable, Hashable, Sendable {
             return "未找到 conversations 数据库目录"
         case (.missingConversationsDirectory, .en):
             return "conversations database directory not found"
+        case (.missingSessionsDirectory, .zhHans):
+            return "未找到 agent-host/sessions 用量目录"
+        case (.missingSessionsDirectory, .en):
+            return "agent-host/sessions usage directory not found"
         case (.custom(let text), _):
             return text
         }
