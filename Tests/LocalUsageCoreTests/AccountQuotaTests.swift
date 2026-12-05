@@ -358,6 +358,66 @@ struct AccountQuotaTests {
         #expect(cloud.allSatisfy { $0.userAgent?.contains("antigravity/") == true })
     }
 
+    @Test("An AGY directory without a token file uses the shared keychain login")
+    func antigravityKeychainFillsAMissingTokenFile() async throws {
+        let home = try tempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let cli = home.appendingPathComponent("antigravity-cli")
+        let desktop = home.appendingPathComponent("antigravity")
+        try FileManager.default.createDirectory(at: cli, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: desktop, withIntermediateDirectories: true)
+        let fileToken = #"{"token":{"access_token":"file-token","expiry":"2099-01-01T00:00:00Z"}}"#
+        try fileToken.write(to: cli.appendingPathComponent("antigravity-oauth-token"), atomically: true, encoding: .utf8)
+        let keychainJSON = #"{"token":{"access_token":"keychain-token","expiry":"2099-01-01T00:00:00Z"}}"#
+        let stored = "go-keyring-base64:" + Data(keychainJSON.utf8).base64EncodedString()
+
+        let http = HTTPLog { call in
+            if call.url == QuotaRegionGate.addressURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data("8.8.8.8\n".utf8))
+            }
+            if call.url == QuotaRegionGate.locationURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"ip":"8.8.8.8","country":"us"}"#.utf8))
+            }
+            if call.url == AntigravityAccountQuota.loadURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"cloudaicompanionProject":"p"}"#.utf8))
+            }
+            if call.url == AntigravityAccountQuota.summaryURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"groups":[{"buckets":[{"bucketId":"gemini-5h","remainingFraction":1}]}]}"#.utf8))
+            }
+            return QuotaHTTPResponse(statusCode: 599, body: Data())
+        }
+        let result = await AccountQuotaLoader.load(
+            sources: [
+                source("agy:antigravity-cli", .antigravity, cli),
+                source("agy:antigravity", .antigravity, desktop)
+            ],
+            homeDirectory: home,
+            send: { await http.send($0) },
+            readAntigravityKeychain: { stored }
+        )
+
+        let byID = Dictionary(uniqueKeysWithValues: result.quotas.map { ($0.sourceID, $0) })
+        #expect(byID["agy:antigravity-cli"]?.note == nil)
+        #expect(byID["agy:antigravity-cli"]?.windows.map(\.id) == ["gemini-5h"])
+        #expect(byID["agy:antigravity"]?.note == nil)
+        #expect(byID["agy:antigravity"]?.windows.map(\.id) == ["gemini-5h"])
+        let cloud = await http.recorded().filter { $0.url.contains("cloudcode-pa.googleapis.com") }
+        #expect(cloud.filter { $0.authorization == "Bearer file-token" }.count == 2)
+        #expect(cloud.filter { $0.authorization == "Bearer keychain-token" }.count == 2)
+    }
+
+    @Test("AGY keychain text unwraps go-keyring storage")
+    func unwrapsAntigravityKeychainStorage() {
+        let json = Data(#"{"token":{"access_token":"t"}}"#.utf8)
+        let raw = String(decoding: json, as: UTF8.self)
+        #expect(AntigravityAccountQuota.tokenData(from: raw) == json)
+        #expect(AntigravityAccountQuota.tokenData(from: "go-keyring-base64:" + json.base64EncodedString()) == json)
+        let hex = json.map { String(format: "%02x", $0) }.joined()
+        #expect(AntigravityAccountQuota.tokenData(from: "go-keyring-encoded:" + hex) == json)
+        #expect(AntigravityAccountQuota.tokenData(from: "go-keyring-base64:!!!") == nil)
+        #expect(AntigravityAccountQuota.tokenData(from: "  ") == nil)
+    }
+
     @Test("An expired AGY token is not sent")
     func expiredAntigravityTokenSkipsTheRequest() async throws {
         let home = try tempHome()

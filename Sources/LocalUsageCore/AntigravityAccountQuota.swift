@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 enum AntigravityAccountQuota {
     static let loadURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
@@ -19,11 +20,13 @@ enum AntigravityAccountQuota {
         return "antigravity/2.24.0 (aidev_client; os_type=darwin; arch=\(arch))"
     }
 
-    static func fetch(directory: URL, now: Date, send: QuotaHTTPSend) async -> FetchedAccountQuota {
-        let fileURL = directory.appendingPathComponent(tokenFileName)
-        guard let data = try? Data(contentsOf: fileURL),
-              let token = TokenFile(data: data)
-        else {
+    static func fetch(
+        directory: URL,
+        now: Date,
+        send: QuotaHTTPSend,
+        keychainToken: String? = nil
+    ) async -> FetchedAccountQuota {
+        guard let token = storedToken(directory: directory, keychainToken: keychainToken) else {
             return FetchedAccountQuota(windows: [], note: .signedOut)
         }
         if let expiry = token.expiry, expiry <= now {
@@ -60,6 +63,57 @@ enum AntigravityAccountQuota {
             return FetchedAccountQuota(windows: [], note: .requestFailed)
         }
         return FetchedAccountQuota(windows: parseSummary(summary.body), note: nil)
+    }
+
+    /// A directory token file is that account. Otherwise the shared keychain login is used.
+    private static func storedToken(directory: URL, keychainToken: String?) -> TokenFile? {
+        let fileURL = directory.appendingPathComponent(tokenFileName)
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            guard let data = try? Data(contentsOf: fileURL) else { return nil }
+            return TokenFile(data: data)
+        }
+        guard let keychainToken, let data = tokenData(from: keychainToken) else { return nil }
+        return TokenFile(data: data)
+    }
+
+    /// go-keyring stores macOS passwords as `go-keyring-base64:` or the older `go-keyring-encoded:` hex form.
+    static func tokenData(from stored: String) -> Data? {
+        let text = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let encoded = suffix(of: text, after: "go-keyring-base64:") {
+            return base64(encoded)
+        }
+        if let encoded = suffix(of: text, after: "go-keyring-encoded:") {
+            return hex(encoded)
+        }
+        let data = Data(text.utf8)
+        return data.isEmpty ? nil : data
+    }
+
+    private static func suffix(of text: String, after prefix: String) -> String? {
+        guard text.hasPrefix(prefix) else { return nil }
+        return String(text.dropFirst(prefix.count))
+    }
+
+    private static func base64(_ text: String) -> Data? {
+        var padded = text
+        let remainder = padded.count % 4
+        if remainder != 0 {
+            padded.append(String(repeating: "=", count: 4 - remainder))
+        }
+        return Data(base64Encoded: padded)
+    }
+
+    private static func hex(_ text: String) -> Data? {
+        guard !text.isEmpty, text.count.isMultiple(of: 2) else { return nil }
+        var data = Data(capacity: text.count / 2)
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.index(index, offsetBy: 2)
+            guard let byte = UInt8(text[index..<next], radix: 16) else { return nil }
+            data.append(byte)
+            index = next
+        }
+        return data
     }
 
     static func parseSummary(_ data: Data) -> [QuotaWindow] {
@@ -125,6 +179,41 @@ enum AntigravityAccountQuota {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         return request
+    }
+}
+
+/// `agy` and Antigravity.app share one login: keychain service `gemini`, account `antigravity`.
+enum AntigravityKeychain {
+    static let service = "gemini"
+    static let account = "antigravity"
+    private static let cache = ClaudeKeychainCache()
+
+    static func read(retryDenied: Bool) -> String? {
+        cache.read(service: service, retryDenied: retryDenied) { lookup() }
+    }
+
+    private static func lookup() -> ClaudeKeychainCache.Outcome {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess else {
+            switch status {
+            case errSecInteractionNotAllowed, errSecNotAvailable:
+                return .later
+            default:
+                return .missing
+            }
+        }
+        guard let data = item as? Data, let text = String(data: data, encoding: .utf8), !text.isEmpty else {
+            return .missing
+        }
+        return .value(text)
     }
 }
 

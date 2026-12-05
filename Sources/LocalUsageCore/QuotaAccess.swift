@@ -69,7 +69,8 @@ public enum AccountQuotaLoader {
             send: QuotaHTTP.live,
             readKeychain: { ClaudeKeychain.read(service: $0, retryDenied: retryDeniedKeychain) },
             writeKeychain: { ClaudeKeychain.write(service: $0, value: $1) },
-            discardKeychain: { ClaudeKeychain.discard(service: $0) }
+            discardKeychain: { ClaudeKeychain.discard(service: $0) },
+            readAntigravityKeychain: { AntigravityKeychain.read(retryDenied: retryDeniedKeychain) }
         )
     }
 
@@ -80,7 +81,8 @@ public enum AccountQuotaLoader {
         send: @escaping QuotaHTTPSend,
         readKeychain: @escaping @Sendable (String) -> String? = { _ in nil },
         writeKeychain: @escaping @Sendable (String, String) -> Bool = { _, _ in false },
-        discardKeychain: @escaping @Sendable (String) -> Void = { _ in }
+        discardKeychain: @escaping @Sendable (String) -> Void = { _ in },
+        readAntigravityKeychain: @escaping @Sendable () -> String? = { nil }
     ) async -> AccountQuotaResult {
         let targets = sources.filter { source in
             source.isEnabled && (source.provider == .claude || source.provider == .antigravity)
@@ -92,6 +94,9 @@ public enum AccountQuotaLoader {
             return AccountQuotaResult(blocked: true, quotas: [])
         }
 
+        let antigravityKeychain = targets.contains(where: { $0.provider == .antigravity })
+            ? readAntigravityKeychain()
+            : nil
         let quotas = await withTaskGroup(of: AccountQuota.self) { group in
             for source in targets {
                 let directory = URL(fileURLWithPath: DateUtils.expandTilde(source.path), isDirectory: true)
@@ -112,7 +117,8 @@ public enum AccountQuotaLoader {
                         fetched = await AntigravityAccountQuota.fetch(
                             directory: directory,
                             now: now,
-                            send: send
+                            send: send,
+                            keychainToken: antigravityKeychain
                         )
                     case .cursor, .grok:
                         fetched = FetchedAccountQuota(windows: [], note: nil)
