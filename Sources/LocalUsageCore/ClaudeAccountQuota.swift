@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import Security
 
 enum ClaudeConfigIdentity {
     static let baseService = "Claude Code-credentials"
@@ -18,172 +17,52 @@ enum ClaudeConfigIdentity {
     }
 }
 
-/// Remembers one keychain outcome per service. Another `SecItemCopyMatching` opens the password dialog again.
-final class ClaudeKeychainCache: @unchecked Sendable {
-    enum Outcome: Equatable {
-        case value(String)
-        case missing
-        case later
-    }
-
-    private let lock = NSLock()
-    private var entries: [String: Outcome] = [:]
-
-    func read(service: String, retryDenied: Bool, load: () -> Outcome) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        if case .value(let text) = entries[service] {
-            return text
-        }
-        if case .missing = entries[service], !retryDenied {
-            return nil
-        }
-        switch load() {
-        case .value(let text):
-            entries[service] = .value(text)
-            return text
-        case .missing:
-            entries[service] = .missing
-            return nil
-        case .later:
-            return nil
-        }
-    }
-
-    func store(service: String, value: String, save: () -> Bool) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard save() else { return false }
-        entries[service] = .value(value)
-        return true
-    }
-}
-
-enum ClaudeKeychain {
-    private static let cache = ClaudeKeychainCache()
-    private static let store = ClaudeCredentialStore()
-
-    static func read(service: String, retryDenied: Bool) -> String? {
-        cache.read(service: service, retryDenied: retryDenied) {
-            remembered(
-                service: service,
-                readStored: { store.read(service: $0) },
-                writeStored: { store.write(service: $0, value: $1) },
-                lookup: { lookup(service) }
-            )
-        }
-    }
-
-    /// Drops the saved payload after the login is rejected. The in-memory copy remains until this process exits.
-    static func discard(service: String) {
-        store.delete(service: service)
-    }
-
-    static func write(service: String, value: String) -> Bool {
-        cache.store(service: service, value: value) {
-            let keychainSaved = update(service: service, value: value)
-            let stored = store.write(service: service, value: value)
-            return keychainSaved || stored
-        }
-    }
-
-    /// Uses a saved payload when one exists. A new keychain payload is written back.
-    static func remembered(
-        service: String,
-        readStored: (String) -> String?,
-        writeStored: (String, String) -> Bool,
-        lookup: () -> ClaudeKeychainCache.Outcome
-    ) -> ClaudeKeychainCache.Outcome {
-        if let saved = readStored(service) {
-            return .value(saved)
-        }
-        let outcome = lookup()
-        if case .value(let text) = outcome {
-            _ = writeStored(service, text)
-        }
-        return outcome
-    }
-
-    private static func update(service: String, value: String) -> Bool {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service
-        ]
-        let attributes: [String: Any] = [
-            kSecValueData as String: Data(value.utf8)
-        ]
-        return SecItemUpdate(query as CFDictionary, attributes as CFDictionary) == errSecSuccess
-    }
-
-    private static func lookup(_ service: String) -> ClaudeKeychainCache.Outcome {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess else {
-            switch status {
-            case errSecInteractionNotAllowed, errSecNotAvailable:
-                return .later
-            default:
-                return .missing
-            }
-        }
-        guard let data = item as? Data, let text = String(data: data, encoding: .utf8) else {
-            return .missing
-        }
-        return .value(text)
-    }
-}
-
 enum ClaudeAccountQuota {
     static let usageURL = URL(string: "https://api.anthropic.com/api/oauth/usage")!
-    static let refreshURL = URL(string: "https://platform.claude.com/v1/oauth/token")!
-    static let oauthClientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
     static let userAgent = "claude-cli/2.1.294 (external, cli)"
-    static let refreshLeewayMs: Double = 5 * 60 * 1000
 
+    /// Strictly read-only: never refreshes OAuth tokens (Anthropic rotates refresh tokens on use)
+    /// and never writes back to macOS Keychain or `.credentials.json`.
     static func fetch(
         directory: URL,
         homeDirectory: URL,
         now: Date,
         send: QuotaHTTPSend,
         readKeychain: @Sendable (String) -> String?,
-        writeKeychain: @Sendable (String, String) -> Bool,
-        discardKeychain: @Sendable (String) -> Void = { _ in }
+        invalidateKeychain: @Sendable (String) -> Void = { _ in }
     ) async -> FetchedAccountQuota {
         let service = ClaudeConfigIdentity.keychainService(configDirectory: directory, homeDirectory: homeDirectory)
         var candidates: [Credential] = []
-        if let text = readKeychain(service), let credential = Credential.parse(text, store: .keychain(service)) {
+        if let text = readKeychain(service), let credential = Credential.parse(text, source: .keychain(service)) {
             candidates.append(credential)
         }
         let fileURL = directory.appendingPathComponent(".credentials.json")
         if let data = try? Data(contentsOf: fileURL),
            let text = String(data: data, encoding: .utf8),
-           let credential = Credential.parse(text, store: .file(fileURL)) {
+           let credential = Credential.parse(text, source: .file) {
             candidates.append(credential)
         }
 
         var sawExpired = false
         var sawFailure = false
         for candidate in candidates where candidate.canReadUsage {
-            switch await refreshed(candidate, now: now, send: send, writeKeychain: writeKeychain) {
+            var attempt = await attemptUsage(candidate, now: now, send: send)
+            if case .expired = attempt, case .keychain(let svc) = candidate.source {
+                invalidateKeychain(svc)
+                if let freshText = readKeychain(svc),
+                   let fresh = Credential.parse(freshText, source: .keychain(svc)),
+                   fresh.canReadUsage,
+                   fresh.accessToken != candidate.accessToken {
+                    attempt = await attemptUsage(fresh, now: now, send: send)
+                }
+            }
+            switch attempt {
+            case .windows(let windows):
+                return FetchedAccountQuota(windows: windows, note: nil)
             case .expired:
                 sawExpired = true
-                discardStored(candidate, discardKeychain: discardKeychain)
-            case .ready(let credential):
-                switch await readUsage(credential, send: send) {
-                case .windows(let windows):
-                    return FetchedAccountQuota(windows: windows, note: nil)
-                case .expired:
-                    sawExpired = true
-                    discardStored(candidate, discardKeychain: discardKeychain)
-                case .failed:
-                    sawFailure = true
-                }
+            case .failed:
+                sawFailure = true
             }
         }
         if sawExpired { return FetchedAccountQuota(windows: [], note: .expired) }
@@ -191,63 +70,11 @@ enum ClaudeAccountQuota {
         return FetchedAccountQuota(windows: [], note: .signedOut)
     }
 
-    private static func discardStored(_ credential: Credential, discardKeychain: (String) -> Void) {
-        if case .keychain(let service) = credential.store {
-            discardKeychain(service)
+    private static func attemptUsage(_ credential: Credential, now: Date, send: QuotaHTTPSend) async -> UsageAttempt {
+        if credential.isExpired(at: now) {
+            return .expired
         }
-    }
-
-    private static func refreshed(
-        _ credential: Credential,
-        now: Date,
-        send: QuotaHTTPSend,
-        writeKeychain: @Sendable (String, String) -> Bool
-    ) async -> CredentialAttempt {
-        let nowMs = now.timeIntervalSince1970 * 1000
-        guard let expiresAt = credential.expiresAt, expiresAt - nowMs <= refreshLeewayMs else {
-            return .ready(credential)
-        }
-        guard let refreshToken = credential.refreshToken, !refreshToken.isEmpty else {
-            return expiresAt <= nowMs ? .expired : .ready(credential)
-        }
-        var request = URLRequest(url: refreshURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "grant_type": "refresh_token",
-            "refresh_token": refreshToken,
-            "client_id": oauthClientID,
-            "scope": "user:profile"
-        ])
-        guard let response = try? await send(request),
-              (200...299).contains(response.statusCode),
-              let object = QuotaJSON.object(response.body),
-              let accessToken = object["access_token"] as? String,
-              !accessToken.isEmpty
-        else {
-            return expiresAt <= nowMs ? .expired : .ready(credential)
-        }
-        var updated = credential
-        updated.accessToken = accessToken
-        if let nextRefresh = object["refresh_token"] as? String, !nextRefresh.isEmpty {
-            updated.refreshToken = nextRefresh
-        }
-        if let expiresIn = QuotaJSON.number(object["expires_in"]) {
-            updated.expiresAt = (now.timeIntervalSince1970 + expiresIn) * 1000
-        }
-        if let document = updated.mergedDocument() {
-            updated.document = document
-            switch updated.store {
-            case .file(let url):
-                try? document.write(to: url, options: .atomic)
-            case .keychain(let service):
-                if let text = String(data: document, encoding: .utf8) {
-                    _ = writeKeychain(service, text)
-                }
-            }
-        }
-        return .ready(updated)
+        return await readUsage(credential, send: send)
     }
 
     private static func readUsage(_ credential: Credential, send: QuotaHTTPSend) async -> UsageAttempt {
@@ -306,11 +133,6 @@ enum ClaudeAccountQuota {
     }
 }
 
-private enum CredentialAttempt {
-    case ready(Credential)
-    case expired
-}
-
 private enum UsageAttempt {
     case windows([QuotaWindow])
     case expired
@@ -319,14 +141,12 @@ private enum UsageAttempt {
 
 private struct Credential {
     var accessToken: String
-    var refreshToken: String?
     var expiresAt: Double?
     var scopes: [String]?
-    var document: Data
-    var store: Store
+    var source: Source
 
-    enum Store {
-        case file(URL)
+    enum Source {
+        case file
         case keychain(String)
     }
 
@@ -336,9 +156,16 @@ private struct Credential {
         return scopes.contains("user:profile")
     }
 
-    static func parse(_ text: String, store: Store) -> Credential? {
-        guard let document = text.data(using: .utf8),
-              let object = QuotaJSON.object(document),
+    func isExpired(at now: Date) -> Bool {
+        guard let expiresAt else { return false }
+        return expiresAt <= now.timeIntervalSince1970 * 1000
+    }
+
+    static func parse(_ text: String, source: Source) -> Credential? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let object = QuotaJSON.object(Data(trimmed.utf8))
+            ?? KeychainSecretReader.decodeHex(trimmed).flatMap(QuotaJSON.object)
+        guard let object,
               let oauth = object["claudeAiOauth"] as? [String: Any],
               let accessToken = oauth["accessToken"] as? String,
               !accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -346,22 +173,9 @@ private struct Credential {
         let scopes = (oauth["scopes"] as? [Any])?.compactMap { $0 as? String }
         return Credential(
             accessToken: accessToken,
-            refreshToken: oauth["refreshToken"] as? String,
             expiresAt: QuotaJSON.number(oauth["expiresAt"]),
             scopes: scopes,
-            document: document,
-            store: store
+            source: source
         )
-    }
-
-    func mergedDocument() -> Data? {
-        guard var object = QuotaJSON.object(document),
-              var oauth = object["claudeAiOauth"] as? [String: Any]
-        else { return nil }
-        oauth["accessToken"] = accessToken
-        if let refreshToken { oauth["refreshToken"] = refreshToken }
-        if let expiresAt { oauth["expiresAt"] = expiresAt }
-        object["claudeAiOauth"] = oauth
-        return try? JSONSerialization.data(withJSONObject: object)
     }
 }

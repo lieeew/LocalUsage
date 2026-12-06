@@ -1,10 +1,12 @@
 import Foundation
-import Security
 
 enum AntigravityAccountQuota {
     static let loadURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
     static let summaryURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!
     static let tokenFileName = "antigravity-oauth-token"
+    /// `agy` and Antigravity.app share one login: keychain service `gemini`, account `antigravity`.
+    static let keychainService = "gemini"
+    static let keychainAccount = "antigravity"
     static let loadPayload = Data(
         #"{"metadata":{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}}"#.utf8
     )
@@ -24,11 +26,42 @@ enum AntigravityAccountQuota {
         directory: URL,
         now: Date,
         send: QuotaHTTPSend,
-        keychainToken: String? = nil
+        readKeychain: @Sendable () -> String? = { nil },
+        invalidateKeychain: @Sendable () -> Void = {}
     ) async -> FetchedAccountQuota {
-        guard let token = storedToken(directory: directory, keychainToken: keychainToken) else {
+        let fileURL = directory.appendingPathComponent(tokenFileName)
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            guard let data = try? Data(contentsOf: fileURL),
+                  let token = TokenFile(data: data) else {
+                return FetchedAccountQuota(windows: [], note: .signedOut)
+            }
+            return await fetchWithToken(token, now: now, send: send)
+        }
+
+        guard let stored = readKeychain(),
+              let data = tokenData(from: stored),
+              let token = TokenFile(data: data) else {
             return FetchedAccountQuota(windows: [], note: .signedOut)
         }
+
+        let first = await fetchWithToken(token, now: now, send: send)
+        guard first.note == .expired else { return first }
+
+        invalidateKeychain()
+        guard let refreshedStored = readKeychain(),
+              let refreshedData = tokenData(from: refreshedStored),
+              let refreshedToken = TokenFile(data: refreshedData),
+              refreshedToken.accessToken != token.accessToken else {
+            return first
+        }
+        return await fetchWithToken(refreshedToken, now: now, send: send)
+    }
+
+    private static func fetchWithToken(
+        _ token: TokenFile,
+        now: Date,
+        send: QuotaHTTPSend
+    ) async -> FetchedAccountQuota {
         if let expiry = token.expiry, expiry <= now {
             return FetchedAccountQuota(windows: [], note: .expired)
         }
@@ -65,17 +98,6 @@ enum AntigravityAccountQuota {
         return FetchedAccountQuota(windows: parseSummary(summary.body), note: nil)
     }
 
-    /// A directory token file is that account. Otherwise the shared keychain login is used.
-    private static func storedToken(directory: URL, keychainToken: String?) -> TokenFile? {
-        let fileURL = directory.appendingPathComponent(tokenFileName)
-        if FileManager.default.fileExists(atPath: fileURL.path) {
-            guard let data = try? Data(contentsOf: fileURL) else { return nil }
-            return TokenFile(data: data)
-        }
-        guard let keychainToken, let data = tokenData(from: keychainToken) else { return nil }
-        return TokenFile(data: data)
-    }
-
     /// go-keyring stores macOS passwords as `go-keyring-base64:` or the older `go-keyring-encoded:` hex form.
     static func tokenData(from stored: String) -> Data? {
         let text = stored.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -83,7 +105,7 @@ enum AntigravityAccountQuota {
             return base64(encoded)
         }
         if let encoded = suffix(of: text, after: "go-keyring-encoded:") {
-            return hex(encoded)
+            return KeychainSecretReader.decodeHex(encoded)
         }
         let data = Data(text.utf8)
         return data.isEmpty ? nil : data
@@ -101,19 +123,6 @@ enum AntigravityAccountQuota {
             padded.append(String(repeating: "=", count: 4 - remainder))
         }
         return Data(base64Encoded: padded)
-    }
-
-    private static func hex(_ text: String) -> Data? {
-        guard !text.isEmpty, text.count.isMultiple(of: 2) else { return nil }
-        var data = Data(capacity: text.count / 2)
-        var index = text.startIndex
-        while index < text.endIndex {
-            let next = text.index(index, offsetBy: 2)
-            guard let byte = UInt8(text[index..<next], radix: 16) else { return nil }
-            data.append(byte)
-            index = next
-        }
-        return data
     }
 
     static func parseSummary(_ data: Data) -> [QuotaWindow] {
@@ -179,41 +188,6 @@ enum AntigravityAccountQuota {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         return request
-    }
-}
-
-/// `agy` and Antigravity.app share one login: keychain service `gemini`, account `antigravity`.
-enum AntigravityKeychain {
-    static let service = "gemini"
-    static let account = "antigravity"
-    private static let cache = ClaudeKeychainCache()
-
-    static func read(retryDenied: Bool) -> String? {
-        cache.read(service: service, retryDenied: retryDenied) { lookup() }
-    }
-
-    private static func lookup() -> ClaudeKeychainCache.Outcome {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess else {
-            switch status {
-            case errSecInteractionNotAllowed, errSecNotAvailable:
-                return .later
-            default:
-                return .missing
-            }
-        }
-        guard let data = item as? Data, let text = String(data: data, encoding: .utf8), !text.isEmpty else {
-            return .missing
-        }
-        return .value(text)
     }
 }
 

@@ -405,6 +405,8 @@ public final class UsageCacheStore: @unchecked Sendable {
         snapshot_json       BLOB    NOT NULL,
         updated_at_ms       INTEGER NOT NULL
     );
+
+    DROP TABLE IF EXISTS claude_credentials;
     """
 
     // MARK: - Stats & Lifecycle

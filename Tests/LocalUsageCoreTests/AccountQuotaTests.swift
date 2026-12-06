@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import SQLite3
 import Testing
 @testable import LocalUsageCore
 
@@ -213,56 +214,86 @@ struct AccountQuotaTests {
         #expect(!calls.contains { $0.url.contains("api.anthropic.com") })
     }
 
-    @Test("A Claude token inside five minutes is refreshed and written back to the same file")
-    func refreshesClaudeTokenInPlace() async throws {
+    @Test("Claude credentials are strictly read-only: never refreshed and never written back")
+    func doesNotRefreshOrMutateClaudeCredentials() async throws {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let claude = home.appendingPathComponent(".claude")
         try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let expiresAt = now.timeIntervalSince1970 * 1000 + 60_000
-        let fileURL = claude.appendingPathComponent(".credentials.json")
-        try claudeCredentials(token: "old-token", refresh: "old-refresh", expiresAt: expiresAt)
-            .write(to: fileURL, atomically: true, encoding: .utf8)
 
-        let http = HTTPLog { call in
+        // 1. Token expiring within 5 minutes is still valid: use it directly without calling /v1/oauth/token.
+        let nearExpiry = now.timeIntervalSince1970 * 1000 + 60_000
+        let fileURL = claude.appendingPathComponent(".credentials.json")
+        let nearPayload = claudeCredentials(token: "soon-token", refresh: "old-refresh", expiresAt: nearExpiry)
+        try nearPayload.write(to: fileURL, atomically: true, encoding: .utf8)
+
+        let httpNear = HTTPLog { call in
             if call.url == QuotaRegionGate.addressURL.absoluteString {
                 return QuotaHTTPResponse(statusCode: 200, body: Data("8.8.8.8\n".utf8))
             }
             if call.url == QuotaRegionGate.locationURL.absoluteString {
                 return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"ip":"8.8.8.8","country":"US"}"#.utf8))
             }
-            if call.url == ClaudeAccountQuota.refreshURL.absoluteString {
-                let body = #"{"access_token":"new-token","refresh_token":"new-refresh","expires_in":3600}"#
-                return QuotaHTTPResponse(statusCode: 200, body: Data(body.utf8))
-            }
             if call.url == ClaudeAccountQuota.usageURL.absoluteString {
                 return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"five_hour":{"utilization":20}}"#.utf8))
             }
             return QuotaHTTPResponse(statusCode: 599, body: Data())
         }
-        let result = await AccountQuotaLoader.load(
+        let nearResult = await AccountQuotaLoader.load(
             sources: [source("claude:default", .claude, claude)],
             homeDirectory: home,
             now: now,
-            send: { await http.send($0) },
+            send: { await httpNear.send($0) },
             readKeychain: { _ in nil }
         )
 
-        #expect(result.quotas.first?.windows.map(\.id) == ["five_hour"])
-        let calls = await http.recorded()
-        let refresh = calls.first { $0.url == ClaudeAccountQuota.refreshURL.absoluteString }
-        #expect(refresh?.body.contains("9d1c250a-e61b-44d9-88ed-5944d1962f5e") == true)
-        #expect(refresh?.body.contains("old-refresh") == true)
-        #expect(calls.contains { $0.url == ClaudeAccountQuota.usageURL.absoluteString && $0.authorization == "Bearer new-token" })
+        #expect(nearResult.quotas.first?.windows.map(\.id) == ["five_hour"])
+        let nearCalls = await httpNear.recorded()
+        #expect(!nearCalls.contains { $0.url.contains("oauth/token") })
+        #expect(nearCalls.contains { $0.url == ClaudeAccountQuota.usageURL.absoluteString && $0.authorization == "Bearer soon-token" })
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == nearPayload)
 
-        let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any]
-        let oauth = saved?["claudeAiOauth"] as? [String: Any]
-        #expect(oauth?["accessToken"] as? String == "new-token")
-        #expect(oauth?["refreshToken"] as? String == "new-refresh")
-        #expect(saved?["keep"] as? Bool == true)
-        let updatedExpiry = QuotaJSON.number(oauth?["expiresAt"]) ?? 0
-        #expect(updatedExpiry == (now.timeIntervalSince1970 + 3600) * 1000)
+        // 2. Already-expired token skips the usage request, never refreshes, and never modifies the file.
+        let expiredPayload = claudeCredentials(token: "expired-token", refresh: "old-refresh", expiresAt: now.timeIntervalSince1970 * 1000 - 1_000)
+        try expiredPayload.write(to: fileURL, atomically: true, encoding: .utf8)
+
+        let httpExpired = HTTPLog(handler: unitedStates())
+        let expiredResult = await AccountQuotaLoader.load(
+            sources: [source("claude:default", .claude, claude)],
+            homeDirectory: home,
+            now: now,
+            send: { await httpExpired.send($0) },
+            readKeychain: { _ in nil }
+        )
+
+        #expect(expiredResult.quotas.map(\.note) == [.expired])
+        let expiredCalls = await httpExpired.recorded()
+        #expect(!expiredCalls.contains { $0.url.contains("oauth/token") })
+        #expect(!expiredCalls.contains { $0.url == ClaudeAccountQuota.usageURL.absoluteString })
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == expiredPayload)
+    }
+
+    @Test("Hex-encoded Claude keychain payload from /usr/bin/security -w parses cleanly")
+    func parsesHexEncodedClaudeKeychainPayload() async throws {
+        let home = try tempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let claude = home.appendingPathComponent(".claude")
+        let far = 9_000_000_000_000.0
+        let json = #"{"claudeAiOauth":{"accessToken":"hex-token","expiresAt":\#(far),"scopes":["user:profile"]},"org":"测试"}"#
+        let hexPayload = Data(json.utf8).map { String(format: "%02x", $0) }.joined()
+
+        let http = HTTPLog(handler: unitedStates())
+        let result = await AccountQuotaLoader.load(
+            sources: [source("claude:default", .claude, claude)],
+            homeDirectory: home,
+            send: { await http.send($0) },
+            readKeychain: { _ in hexPayload }
+        )
+        #expect(result.quotas.first?.note == nil)
+        #expect(result.quotas.first?.windows.map(\.id) == ["seven_day"])
+        let usage = await http.recorded().filter { $0.url == ClaudeAccountQuota.usageURL.absoluteString }
+        #expect(usage.map(\.authorization) == ["Bearer hex-token"])
     }
 
     @Test("Claude windows keep 5-hour, weekly, Sonnet, and scoped rows")
@@ -481,15 +512,15 @@ struct AccountQuotaTests {
         #expect(await http.recorded().isEmpty)
     }
 
-    @Test("A Claude keychain answer is reused until a denied item is retried")
-    func remembersClaudeKeychainAnswers() {
-        let cache = ClaudeKeychainCache()
+    @Test("Keychain read cache reuses values, suppresses denied until retry, and allows missing items to appear later")
+    func remembersKeychainReadAnswers() {
+        let cache = KeychainReadCache()
         var loads = 0
-        let first = cache.read(service: "svc", retryDenied: false) {
+        let first = cache.read(key: "svc", retryDenied: false) {
             loads += 1
             return .value("secret")
         }
-        let second = cache.read(service: "svc", retryDenied: true) {
+        let second = cache.read(key: "svc", retryDenied: true) {
             loads += 1
             return .value("other")
         }
@@ -497,51 +528,54 @@ struct AccountQuotaTests {
         #expect(second == "secret")
         #expect(loads == 1)
 
+        // Invalidation clears only the in-memory value so the next read fetches a fresh token.
+        cache.invalidate(key: "svc")
+        let afterInvalidate = cache.read(key: "svc", retryDenied: false) {
+            loads += 1
+            return .value("fresh")
+        }
+        #expect(afterInvalidate == "fresh")
+        #expect(loads == 2)
+
+        // Denied reads stay suppressed until an explicit user retry.
+        var deniedLoads = 0
+        #expect(cache.read(key: "locked", retryDenied: false) {
+            deniedLoads += 1
+            return .denied
+        } == nil)
+        #expect(cache.read(key: "locked", retryDenied: false) {
+            deniedLoads += 1
+            return .value("late")
+        } == nil)
+        #expect(cache.read(key: "locked", retryDenied: true) {
+            deniedLoads += 1
+            return .value("late")
+        } == "late")
+        #expect(deniedLoads == 2)
+
+        // Missing items (errSecItemNotFound) are rechecked so signing in later works automatically.
         var missingLoads = 0
-        #expect(cache.read(service: "other", retryDenied: false) {
+        #expect(cache.read(key: "soon", retryDenied: false) {
             missingLoads += 1
             return .missing
         } == nil)
-        #expect(cache.read(service: "other", retryDenied: false) {
+        #expect(cache.read(key: "soon", retryDenied: false) {
             missingLoads += 1
-            return .value("late")
-        } == nil)
-        #expect(cache.read(service: "other", retryDenied: true) {
-            missingLoads += 1
-            return .value("late")
-        } == "late")
-        #expect(missingLoads == 2)
-
-        var laterLoads = 0
-        #expect(cache.read(service: "soon", retryDenied: false) {
-            laterLoads += 1
-            return .later
-        } == nil)
-        #expect(cache.read(service: "soon", retryDenied: false) {
-            laterLoads += 1
             return .value("now")
         } == "now")
-        #expect(laterLoads == 2)
-
-        #expect(cache.store(service: "svc", value: "updated") { true })
-        #expect(cache.store(service: "svc", value: "nope") { false } == false)
-        #expect(cache.read(service: "svc", retryDenied: false) {
-            loads += 1
-            return .value("from-keychain")
-        } == "updated")
-        #expect(loads == 1)
+        #expect(missingLoads == 2)
     }
 
-    @Test("Overlapping reads of one Claude keychain item ask only once")
-    func overlappingClaudeKeychainReadAsksOnce() {
-        let cache = ClaudeKeychainCache()
+    @Test("Overlapping reads of one keychain item ask only once")
+    func overlappingKeychainReadAsksOnce() {
+        let cache = KeychainReadCache()
         let state = KeychainReadState()
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         let done = DispatchSemaphore(value: 0)
 
         DispatchQueue.global().async {
-            let value = cache.read(service: "svc", retryDenied: false) {
+            let value = cache.read(key: "svc", retryDenied: false) {
                 entered.signal()
                 release.wait()
                 state.increment()
@@ -553,7 +587,7 @@ struct AccountQuotaTests {
         #expect(entered.wait(timeout: .now() + 2) == .success)
 
         DispatchQueue.global().async {
-            let value = cache.read(service: "svc", retryDenied: false) {
+            let value = cache.read(key: "svc", retryDenied: false) {
                 state.increment()
                 return .value("other")
             }
@@ -569,78 +603,60 @@ struct AccountQuotaTests {
         #expect(state.second == "secret")
     }
 
-    @Test("A Claude credential saved in SQLite is still there after reopen")
-    func persistsClaudeCredentialInSQLite() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LocalUsage-Credential-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let database = root.appendingPathComponent("usage_cache.sqlite")
-        let payload = claudeCredentials(token: "saved-token", expiresAt: 9_000_000_000_000)
-        do {
-            let store = ClaudeCredentialStore(databaseURL: database)
-            #expect(store.read(service: "missing") == nil)
-            #expect(store.write(service: "Claude Code-credentials", value: payload))
-            #expect(store.write(service: "Claude Code-credentials", value: "") == false)
-        }
-        let reopened = ClaudeCredentialStore(databaseURL: database)
-        #expect(reopened.read(service: "Claude Code-credentials") == payload)
-        reopened.delete(service: "Claude Code-credentials")
-        #expect(reopened.read(service: "Claude Code-credentials") == nil)
+    @Test("KeychainSecretReader maps /usr/bin/security exit codes cleanly")
+    func parsesSecurityExitCodes() {
+        #expect(KeychainSecretReader.parseProcessResult(terminationStatus: 0, stdout: Data("abc\n".utf8)) == .value("abc"))
+        #expect(KeychainSecretReader.parseProcessResult(terminationStatus: 0, stdout: Data("  \n".utf8)) == .missing)
+        #expect(KeychainSecretReader.parseProcessResult(terminationStatus: 44, stdout: Data()) == .missing)
+        #expect(KeychainSecretReader.parseProcessResult(terminationStatus: 36, stdout: Data()) == .denied)
+        #expect(KeychainSecretReader.parseProcessResult(terminationStatus: 128, stdout: Data()) == .denied)
     }
 
-    @Test("A saved Claude credential is used instead of asking the keychain again")
-    func prefersSavedClaudeCredential() {
-        var lookups = 0
-        var saved: [String: String] = [:]
-        let hit = ClaudeKeychain.remembered(
-            service: "svc",
-            readStored: { saved[$0] },
-            writeStored: { service, value in
-                saved[service] = value
-                return true
-            },
-            lookup: {
-                lookups += 1
-                return .value("from-keychain")
-            }
-        )
-        #expect(hit == .value("from-keychain"))
-        #expect(lookups == 1)
-        #expect(saved["svc"] == "from-keychain")
-
-        let again = ClaudeKeychain.remembered(
-            service: "svc",
-            readStored: { saved[$0] },
-            writeStored: { _, _ in true },
-            lookup: {
-                lookups += 1
-                return .value("other")
-            }
-        )
-        #expect(again == .value("from-keychain"))
-        #expect(lookups == 1)
-
-        let missing = ClaudeKeychain.remembered(
-            service: "gone",
-            readStored: { _ in nil },
-            writeStored: { _, _ in
-                Issue.record("missing keychain item was saved")
-                return true
-            },
-            lookup: { .missing }
-        )
-        #expect(missing == .missing)
-    }
-
-    @Test("A rejected Claude keychain login is removed from the saved credential")
-    func discardsRejectedClaudeKeychainLogin() async throws {
+    @Test("Rejected or expired Claude keychain login invalidates memory cache and recovers once if refreshed externally")
+    func recoversWhenClaudeKeychainRefreshedExternally() async throws {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let claude = home.appendingPathComponent(".claude")
-        let discarded = DiscardedServices()
         let far = Date().timeIntervalSince1970 * 1000 + 3_600_000
+        let invalidated = DiscardedServices()
+        let cache = KeychainReadCache()
+        let rotated = RotatedSecret(
+            first: claudeCredentials(token: "old-token", expiresAt: far),
+            second: claudeCredentials(token: "new-token", expiresAt: far)
+        )
         let http = HTTPLog { call in
+            if call.url == QuotaRegionGate.addressURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data("8.8.8.8\n".utf8))
+            }
+            if call.url == QuotaRegionGate.locationURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"ip":"8.8.8.8","country":"US"}"#.utf8))
+            }
+            if call.url == ClaudeAccountQuota.usageURL.absoluteString {
+                if call.authorization == "Bearer new-token" {
+                    return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"seven_day":{"utilization":15}}"#.utf8))
+                }
+                return QuotaHTTPResponse(statusCode: 401, body: Data())
+            }
+            return QuotaHTTPResponse(statusCode: 599, body: Data())
+        }
+        let result = await AccountQuotaLoader.load(
+            sources: [source("claude:default", .claude, claude)],
+            homeDirectory: home,
+            send: { await http.send($0) },
+            readKeychain: { svc in cache.read(key: svc, retryDenied: false) { .value(rotated.next()) } },
+            invalidateKeychain: { svc in
+                invalidated.add(svc)
+                cache.invalidate(key: svc)
+            }
+        )
+        #expect(result.quotas.first?.note == nil)
+        #expect(result.quotas.first?.windows.map(\.id) == ["seven_day"])
+        #expect(invalidated.values == [ClaudeConfigIdentity.baseService])
+
+        // If keychain still has the exact same rejected token, stop after one check without looping.
+        let sameInvalidated = DiscardedServices()
+        let sameCache = KeychainReadCache()
+        let sameHTTP = HTTPLog { call in
             if call.url == QuotaRegionGate.addressURL.absoluteString {
                 return QuotaHTTPResponse(statusCode: 200, body: Data("8.8.8.8\n".utf8))
             }
@@ -652,15 +668,111 @@ struct AccountQuotaTests {
             }
             return QuotaHTTPResponse(statusCode: 599, body: Data())
         }
-        let result = await AccountQuotaLoader.load(
+        let sameResult = await AccountQuotaLoader.load(
             sources: [source("claude:default", .claude, claude)],
             homeDirectory: home,
-            send: { await http.send($0) },
-            readKeychain: { _ in claudeCredentials(token: "old-token", expiresAt: far) },
-            discardKeychain: { discarded.add($0) }
+            send: { await sameHTTP.send($0) },
+            readKeychain: { svc in sameCache.read(key: svc, retryDenied: false) { .value(claudeCredentials(token: "stuck-token", expiresAt: far)) } },
+            invalidateKeychain: { svc in
+                sameInvalidated.add(svc)
+                sameCache.invalidate(key: svc)
+            }
         )
-        #expect(result.quotas.map(\.note) == [.expired])
-        #expect(discarded.values == [ClaudeConfigIdentity.baseService])
+        #expect(sameResult.quotas.map(\.note) == [.expired])
+        #expect(sameInvalidated.values == [ClaudeConfigIdentity.baseService])
+        let usageCalls = await sameHTTP.recorded().filter { $0.url == ClaudeAccountQuota.usageURL.absoluteString }
+        #expect(usageCalls.count == 1)
+    }
+
+    @Test("Expired AGY keychain login invalidates memory cache and recovers once if refreshed externally")
+    func recoversWhenAntigravityKeychainRefreshedExternally() async throws {
+        let home = try tempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let desktop = home.appendingPathComponent("antigravity")
+        try FileManager.default.createDirectory(at: desktop, withIntermediateDirectories: true)
+
+        let expired = "go-keyring-base64:" + Data(#"{"token":{"access_token":"old-agy","expiry":"2000-01-01T00:00:00Z"}}"#.utf8).base64EncodedString()
+        let fresh = "go-keyring-base64:" + Data(#"{"token":{"access_token":"new-agy","expiry":"2099-01-01T00:00:00Z"}}"#.utf8).base64EncodedString()
+        let rotated = RotatedSecret(first: expired, second: fresh)
+        let cache = KeychainReadCache()
+        let invalidated = DiscardedServices()
+
+        let http = HTTPLog { call in
+            if call.url == QuotaRegionGate.addressURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data("8.8.8.8\n".utf8))
+            }
+            if call.url == QuotaRegionGate.locationURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"ip":"8.8.8.8","country":"US"}"#.utf8))
+            }
+            if call.url == AntigravityAccountQuota.loadURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"cloudaicompanionProject":"p"}"#.utf8))
+            }
+            if call.url == AntigravityAccountQuota.summaryURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 200, body: Data(#"{"groups":[{"buckets":[{"bucketId":"gemini-5h","remainingFraction":0.9}]}]}"#.utf8))
+            }
+            return QuotaHTTPResponse(statusCode: 599, body: Data())
+        }
+
+        let result = await AccountQuotaLoader.load(
+            sources: [source("agy:antigravity", .antigravity, desktop)],
+            homeDirectory: home,
+            send: { await http.send($0) },
+            readAntigravityKeychain: { cache.read(key: "agy", retryDenied: false) { .value(rotated.next()) } },
+            invalidateAntigravityKeychain: {
+                invalidated.add("agy")
+                cache.invalidate(key: "agy")
+            }
+        )
+        #expect(result.quotas.first?.note == nil)
+        #expect(result.quotas.first?.windows.map(\.id) == ["gemini-5h"])
+        #expect(invalidated.values == ["agy"])
+        let cloud = await http.recorded().filter { $0.url.contains("cloudcode-pa.googleapis.com") }
+        #expect(cloud.allSatisfy { $0.authorization == "Bearer new-agy" })
+    }
+
+    @Test("UsageCacheStore drops any legacy plaintext claude_credentials table on open")
+    func dropsLegacyClaudeCredentialsTable() throws {
+        let root = try tempHome()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dbURL = root.appendingPathComponent("usage_cache.sqlite")
+
+        var rawDB: OpaquePointer?
+        #expect(sqlite3_open_v2(dbURL.path, &rawDB, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK)
+        let setupSQL = """
+            CREATE TABLE claude_credentials (service TEXT PRIMARY KEY, payload TEXT NOT NULL);
+            INSERT INTO claude_credentials(service, payload) VALUES ('Claude Code-credentials', '{"secret":true}');
+            """
+        #expect(sqlite3_exec(rawDB, setupSQL, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(rawDB)
+
+        _ = UsageCacheStore(databaseURL: dbURL)
+
+        var verifyDB: OpaquePointer?
+        #expect(sqlite3_open_v2(dbURL.path, &verifyDB, SQLITE_OPEN_READONLY, nil) == SQLITE_OK)
+        defer { if let verifyDB { sqlite3_close(verifyDB) } }
+        var stmt: OpaquePointer?
+        #expect(sqlite3_prepare_v2(verifyDB, "SELECT name FROM sqlite_master WHERE type='table' AND name='claude_credentials';", -1, &stmt, nil) == SQLITE_OK)
+        defer { if let stmt { sqlite3_finalize(stmt) } }
+        #expect(sqlite3_step(stmt) == SQLITE_DONE)
+    }
+}
+
+private final class RotatedSecret: @unchecked Sendable {
+    private let lock = NSLock()
+    private let first: String
+    private let second: String
+    private var reads = 0
+
+    init(first: String, second: String) {
+        self.first = first
+        self.second = second
+    }
+
+    func next() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        reads += 1
+        return reads == 1 ? first : second
     }
 }
 
