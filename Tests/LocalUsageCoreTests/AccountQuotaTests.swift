@@ -381,12 +381,14 @@ struct AccountQuotaTests {
             #expect(abs(pair.0 - pair.1) < 0.000_001)
         }
 
-        let cloud = await http.recorded().filter { $0.url.contains("cloudcode-pa.googleapis.com") }
+        let cloud = await http.recorded().filter { $0.url.contains("daily-cloudcode-pa.googleapis.com") }
         #expect(cloud.count == 2)
         #expect(cloud.allSatisfy { $0.authorization == "Bearer agy-token" })
         let summaryCall = cloud.first { $0.url == AntigravityAccountQuota.summaryURL.absoluteString }
         #expect(summaryCall?.body.contains("proj-1") == true)
-        #expect(cloud.allSatisfy { $0.userAgent?.contains("antigravity/") == true })
+        #expect(cloud.allSatisfy {
+            $0.userAgent?.contains("antigravity/") == true && $0.userAgent?.contains("cl=") == true
+        })
     }
 
     @Test("An AGY directory without a token file uses the shared keychain login")

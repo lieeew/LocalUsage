@@ -1,8 +1,9 @@
 import Foundation
 
 enum AntigravityAccountQuota {
-    static let loadURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
-    static let summaryURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!
+    /// Antigravity Desktop and CLI consume against the daily Cloud Code endpoint.
+    static let loadURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
+    static let summaryURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!
     static let tokenFileName = "antigravity-oauth-token"
     /// `agy` and Antigravity.app share one login: keychain service `gemini`, account `antigravity`.
     static let keychainService = "gemini"
@@ -19,7 +20,8 @@ enum AntigravityAccountQuota {
         #else
         let arch = "amd64"
         #endif
-        return "antigravity/2.24.0 (aidev_client; os_type=darwin; arch=\(arch))"
+        // Google's retrieveUserQuotaSummary omits the Gemini Models group unless User-Agent carries a recent cl=.
+        return "antigravity/2.36.0 (aidev_client; os_type=darwin; arch=\(arch); cl=999999999)"
     }
 
     static func fetch(
