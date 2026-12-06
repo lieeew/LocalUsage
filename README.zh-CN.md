@@ -10,26 +10,35 @@
 
 一款轻量级、**离线优先**的原生 macOS SwiftUI 桌面应用，用于统计本机 **Claude（多账号）**、**Antigravity / AGY（多目录 / 多账号）** 与 **Cursor** 的 AI 用量与预估费用 —— 灵感来自 [OpenUsage](https://github.com/robinebers/openusage)。
 
-不轮询 5 小时 / 周额度、不刷新 OAuth Token、无 Electron / WebView 内存开销，并可选配轻量级菜单栏面板。
+全部用量统计均在本机只读扫描完成——同时支持只读查看 Claude 与 AGY 的 5 小时 / 周限额（绝不刷新 OAuth Token、绝不修改钥匙串）、可撕页每日用量日报与轻量级菜单栏面板，无 Electron / WebView 内存开销。
 
 ## 界面截图
 
 ### 全部用量总览
-类 OpenUsage 风格的中性卡片布局，聚合全部已启用本地数据源的 2×2 核心指标卡片、近 30 天活动柱状条、胶囊分段筛选器、交互式消耗曲线与 Token 构成。
+类 OpenUsage 风格的中性卡片布局搭配各平台官方品牌图标，聚合全部已启用本地数据源的 2×2 核心指标卡片、近 30 天活动柱状条、胶囊分段筛选器（`7 天` / `30 天` / `90 天`）、交互式消耗曲线与 Token 构成。
 
 <p align="center">
   <img src="docs/assets/zh/screenshot-overview.png" alt="LocalUsage 全部用量总览" width="100%" />
 </p>
 
-### 单账号明细、悬浮 Tooltip 与按模型用量统计
-单账号消耗曲线（支持柱+曲线 / 每日曲线 / 累计曲线 / 柱状图），零抖动悬浮提示、滚动友好的被动悬停追踪、Token 构成条与支持排序及缓存写入列、占比条的按模型明细表。
+### 单账号明细、实时限额与悬浮提示
+支持只读展示 Claude 与 AGY 的 5 小时 / 周限额剩余百分比与重置倒计时，搭配单账号指标卡片、交互式消耗曲线（柱+曲线 / 每日曲线 / 累计曲线 / 柱状图）、零抖动悬浮提示、滚动友好的被动悬停追踪、Token 构成条与可排序的按模型明细表。
 
 <p align="center">
-  <img src="docs/assets/zh/screenshot-detail.png" alt="LocalUsage 单账号明细与悬浮提示" width="100%" />
+  <img src="docs/assets/zh/screenshot-detail.png" alt="LocalUsage 单账号明细、实时限额与悬浮提示" width="100%" />
+</p>
+
+### 每日用量日报（可撕日历封面 & 用量小票）
+支持拖动、触控板双指轻扫、滚轮或直接点击撕开桌面日历封面（含当日主题与开发者黄历「宜 / 忌」），展开热敏小票风格的今日总结——对比今日与昨日的 Token / 费用 / 请求变化、最爱模型与主力工具、近 7 天趋势图、连续活跃天数、缓存命中率与输出/输入比；可配合每日定时系统通知（默认 18:00）。
+
+<p align="center">
+  <img src="docs/assets/zh/screenshot-daily-report-cover.png" alt="LocalUsage 每日用量日报 — 可撕日历封面" width="44%" valign="top" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/assets/zh/screenshot-daily-report-receipt.png" alt="LocalUsage 每日用量日报 — 今日用量小票" width="44%" valign="top" />
 </p>
 
 ### 菜单栏面板（概览 & 全部汇总）
-可选配的紧凑型 macOS 菜单栏弹窗，支持 **概览**（今日活跃数据源占比环）与 **全部汇总**（按平台分组的胶囊进度条卡片）双视图切换，并可一键刷新或打开桌面主仪表盘。
+可选配的紧凑型 macOS 菜单栏弹窗，支持在菜单栏自定义显示今日 **金额** 或 **Token**，弹窗内提供 **概览**（今日费用与 Token 汇总、近 30 天总览与今日活跃数据源占比环）与 **全部汇总**（按平台分组的胶囊进度条卡片及内嵌 Claude / AGY 5 小时与周限额条）双视图切换，并可一键刷新或打开桌面主仪表盘。
 
 <p align="center">
   <img src="docs/assets/zh/screenshot-menubar-overview.png" alt="LocalUsage 菜单栏面板 — 概览" width="44%" valign="top" />
@@ -37,8 +46,8 @@
   <img src="docs/assets/zh/screenshot-menubar-sources.png" alt="LocalUsage 菜单栏面板 — 全部汇总" width="44%" valign="top" />
 </p>
 
-### 中英文切换、浅色 / 深色外观、多账号目录与本地缓存
-支持**中文 / English** 实时无重启切换、**跟随系统 / 浅色 / 深色**外观切换、菜单栏入口开关、自动发现与自定义本地目录、本地 SQLite 增量索引库、Cursor 离线 CSV 导入、按需更新模型定价快照及自定义模型本地单价。
+### 设置、日报推送、多账号目录与本地缓存
+支持**中文 / English** 实时无重启切换、**跟随系统 / 浅色 / 深色**外观切换、灵活的自动刷新间隔（30 秒至 24 小时、自定义分钟数或仅手动刷新）、菜单栏开关与金额/Token 指标切换、每日日报定时推送配置、自动发现与自定义本地目录、本地 SQLite 增量索引库、Cursor 离线 CSV 导入、按需更新模型定价快照及自定义模型本地单价。
 
 <p align="center">
   <img src="docs/assets/zh/screenshot-settings.png" alt="LocalUsage 设置与多账号目录管理" width="100%" />
@@ -47,28 +56,35 @@
 ## 离线优先架构
 
 <p align="center">
-  <img src="docs/assets/feature-offline.jpg" alt="LocalUsage 100% 离线优先架构" width="100%" />
+  <img src="docs/assets/feature-offline.jpg" alt="LocalUsage 离线优先架构" width="100%" />
 </p>
 
 ## 核心特性
 
-- **离线优先的本地扫描**：基于系统 `libsqlite3` + SwiftUI + Swift Charts 纯只读扫描本机 JSONL 日志与 SQLite 数据库；零第三方依赖、零后台联网请求。
+- **离线优先的本地扫描**：基于系统 `libsqlite3` + SwiftUI + Swift Charts 纯只读扫描本机 JSONL 日志与 SQLite 数据库；零第三方依赖、零遥测上报。
+- **Claude 与 Antigravity (AGY) 只读限额查看**：
+  - 在单账号明细页与菜单栏「全部汇总」卡片中直观展示剩余百分比进度条与实时重置倒计时（支持 Claude 5 小时、周限额、Sonnet/分模型周限额，以及 AGY Gemini 5 小时、Gemini 周限额、Argon 周限额）。
+  - 通过 `/usr/bin/security` 与本地凭据文件严格只读读取，绝不刷新或轮换 OAuth Token，绝不回写 macOS 钥匙串或 `.credentials.json`。
+  - 内置美国 IP 区域检测（`ipinfo.io`）：当公网 IP 不在美国时自动跳过限额请求并给出清晰提示。
+- **每日用量日报与定时通知**：
+  - 专属「今日日报」页面，采用可撕页日历封面（支持拖拽、触控板滑动、滚轮或点击）与热敏小票风统计面板（今日 vs 昨日增减、今日最爱模型与工具、近 7 天趋势、连续活跃天数、缓存命中率与输出/输入比）。
+  - 支持自定义每日推送时间（默认 18:00），每天最多推送一次，并在开机或唤醒后自动补发错过的日报；点击通知即可直达并重播今日撕页。
 - **中英双语界面（中文 / English）**：首次启动自动跟随 macOS 系统语言，支持在「设置 → 常规」中随时一键切换中英文，无需重启即时生效。
 - **自动化与按需模型定价更新**：
   - 每日 GitHub Actions 工作流（`.github/workflows/sync-pricing.yml`）自动从 **LiteLLM** 与 **models.dev** 聚合最新模型价格到 `pricing_litellm_snapshot.json`。
   - 设置页提供可选的 **「立即更新定价」** 按钮，仅在手动点击时拉取最新快照到本地缓存（平时严格离线），且本地自定义模型单价始终优先。
 - **Claude（多账号）**：
   - 自动发现 `~/.claude`、`~/.claude-*`（如 `~/.claude-work`）与 `~/.config/claude`。
-  - 精确区分 `input`、`output`、`cache_read`、`cache_write (5m/1h)`，支持流式分片去重、`advisor_message` 归因与多账号隔离。
+  - 精确区分 `input`、`output`、`cache_read`、`cache_write (5m/1h)`，支持流式分片去重、`advisor_message` 归因、多账号隔离与只读 5 小时 / 周限额查看。
 - **Antigravity / AGY（多目录 / 多账号）**：
   - 自动发现 `~/.gemini/antigravity*` 下包含 `conversations/*.db` 的目录（`antigravity`、`antigravity-cli`、`antigravity-ide`），并支持在设置中添加任意自定义目录。
-  - WAL 安全的只读 SQLite 扫描，兼容旧版内嵌时间戳与新版 `steps.metadata` UUID 关联时间戳的 Protobuf 解码。
+  - WAL 安全的只读 SQLite 扫描，兼容旧版内嵌时间戳与新版 `steps.metadata` UUID 关联时间戳的 Protobuf 解码，并支持只读查看 Gemini 5 小时 / 周限额与 Argon 周限额。
   - 完整保留尚未公开定价的新模型（如 `gemini-4-neon`、`gemini-4-hydrogen`）的 Token 统计，并支持配置本地参考单价。
 - **Cursor（离线统计 + 可选本地 CSV）**：
   - 读取 `~/.cursor/projects/*/agent-transcripts/**/*.jsonl`（估算 Token 与会话数）、`~/.cursor/ai-tracking/ai-code-tracking.db`（精确模型分布、请求数与 Commit AI 占比）以及 `state.vscdb` 中带索引的 `ItemTable` 每日采纳代码行数（绝不全表扫描 `cursorDiskKV`）。
   - 支持一键本地导入从 Cursor Dashboard 导出的 Usage Events CSV（零网络请求、自动去重合并）。
 - **原生 macOS 桌面仪表盘与可选菜单栏面板**：
-  - 标准 macOS 桌面窗口（Dock + Cmd+Tab）搭配可选的 OpenUsage 风格菜单栏弹窗（今日占比环概览与按平台分组卡片），支持浅色 / 深色 / 跟随系统外观、2×2 KPI 卡片、交互式 Swift Charts **消耗曲线**（每日曲线、累计爬坡曲线、柱+曲线叠加、多账号对比曲线、零抖动悬浮提示与平滑滚轮体验）、胶囊 Token 构成条与可排序的按模型明细表。
+  - 标准 macOS 桌面窗口（Dock + Cmd+Tab）搭配可选的 OpenUsage 风格菜单栏弹窗（支持切换菜单栏显示金额或 Token、今日费用/Token 概览占比环与内嵌限额条的按平台分组卡片），集成各平台官方品牌图标、浅色 / 深色 / 跟随系统外观、灵活的自动刷新间隔（30 秒至 24 小时 / 自定义 / 仅手动）、默认 30 天统计窗口（`7 天` / `30 天` / `90 天`）、2×2 KPI 卡片、交互式 Swift Charts **消耗曲线**（每日曲线、累计爬坡曲线、柱+曲线叠加、多账号对比曲线、零抖动悬浮提示与平滑滚轮体验）、胶囊 Token 构成条与可排序的按模型明细表。
 
 ## 运行环境
 
@@ -109,7 +125,7 @@ python3 scripts/sync-pricing.py
 | Antigravity (AGY) | `~/.gemini/antigravity*/conversations/*.db`（以及设置中添加的自定义目录） |
 | Cursor | `~/.cursor/projects/*/agent-transcripts/**/*.jsonl`, `~/.cursor/ai-tracking/ai-code-tracking.db`, `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb`（仅读取 `ItemTable`） |
 
-应用配置与可选导入的 Cursor CSV 缓存仅保存在本机 `~/Library/Application Support/LocalUsage/`。
+应用配置、本地 SQLite 增量索引库与可选导入的 Cursor CSV 缓存仅保存在本机 `~/Library/Application Support/LocalUsage/`。当处于美国 IP 环境时，限额查询仅以严格只读方式读取本机已有的 Claude（`Claude Code-credentials*` 钥匙串 / `.credentials.json`）与 AGY（`gemini` 钥匙串 / `antigravity-oauth-token`）凭据。
 
 ## 开源协议
 
