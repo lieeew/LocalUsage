@@ -278,7 +278,7 @@ final class UsageStore {
 
     /// Opens the provider's sign-in in the browser and keeps the login for `source`'s limits.
     func signIn(source: TrackedSource) {
-        guard source.provider.hasAccountLimits, signInTasks[source.id] == nil else { return }
+        guard source.readsAccountLimits, signInTasks[source.id] == nil else { return }
         signingInSourceIDs.insert(source.id)
         let logins = loginStore
         signInTasks[source.id] = Task {
@@ -314,6 +314,13 @@ final class UsageStore {
             await Task.detached(priority: .userInitiated) { logins.delete(sourceID: source.id) }.value
             await refreshAll()
         }
+    }
+
+    /// Hiding a source's limits only stops showing and reading them; its saved sign-in is kept, so
+    /// turning them back on needs no new sign-in.
+    func accountLimitsVisibilityChanged(_ source: TrackedSource) {
+        if !source.showsAccountLimits { cancelSignIn(sourceID: source.id) }
+        saveConfigAndRefresh()
     }
 
     private func refreshQuotas(userInitiated: Bool) async {

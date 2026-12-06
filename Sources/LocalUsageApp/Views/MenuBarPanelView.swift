@@ -284,7 +284,7 @@ struct MenuBarPanelView: View {
                     label: t.metricRequests,
                     value: UsageFormat.exactInt(Int64(s.windowRequestCount))
                 )
-                if snap.source.provider.hasAccountLimits {
+                if snap.source.readsAccountLimits {
                     AccountQuotaSection(store: store, source: snap.source, embedded: true)
                 }
                 if let warning = snap.warning {

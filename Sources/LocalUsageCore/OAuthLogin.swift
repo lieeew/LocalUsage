@@ -24,6 +24,11 @@ extension ProviderKind {
     public var hasAccountLimits: Bool { accountLimitsClient != nil }
 }
 
+extension TrackedSource {
+    /// Whether LocalUsage shows and reads this source's account limits, renewing its sign-in as needed.
+    public var readsAccountLimits: Bool { isEnabled && showsAccountLimits && provider.hasAccountLimits }
+}
+
 /// Browser sign-in for the providers whose limits LocalUsage reads: OAuth authorization code with
 /// PKCE, answered on a one-shot loopback listener.
 public enum AccountSignIn {
@@ -119,15 +124,15 @@ struct OAuthTokenResponse: Decodable, Equatable {
 }
 
 enum OAuthRequest {
-    static func json(_ url: URL, fields: [String: String]) -> URLRequest {
-        var request = post(url)
+    static func json(_ url: URL, fields: [String: String], userAgent: String) -> URLRequest {
+        var request = post(url, userAgent: userAgent)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
         return request
     }
 
-    static func form(_ url: URL, fields: [String: String]) -> URLRequest {
-        var request = post(url)
+    static func form(_ url: URL, fields: [String: String], userAgent: String) -> URLRequest {
+        var request = post(url, userAgent: userAgent)
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
@@ -139,10 +144,12 @@ enum OAuthRequest {
         return request
     }
 
-    private static func post(_ url: URL) -> URLRequest {
+    /// Sign-in traffic carries the provider's own client User-Agent, never the system default.
+    private static func post(_ url: URL, userAgent: String) -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         return request
     }
 }

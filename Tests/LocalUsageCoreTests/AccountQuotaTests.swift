@@ -81,8 +81,11 @@ struct AccountQuotaTests {
         return dir
     }
 
-    private func source(_ id: String, _ provider: ProviderKind) -> TrackedSource {
-        TrackedSource(id: id, provider: provider, displayName: id, path: "/tmp/\(id)", isEnabled: true, isAutoDiscovered: true)
+    private func source(_ id: String, _ provider: ProviderKind, showsLimits: Bool = true) -> TrackedSource {
+        TrackedSource(
+            id: id, provider: provider, displayName: id, path: "/tmp/\(id)",
+            isEnabled: true, isAutoDiscovered: true, showsAccountLimits: showsLimits
+        )
     }
 
     private func login(_ token: String, refresh: String? = "refresh-1", expiresIn seconds: TimeInterval = 3_600) -> AccountLogin {
@@ -193,6 +196,61 @@ struct AccountQuotaTests {
         let cloud = calls.filter { $0.url.contains("cloudcode-pa.googleapis.com") }
         #expect(cloud.count == 2)
         #expect(cloud.allSatisfy { $0.authorization == "Bearer agy-token" })
+        #expect(calls.allSatisfy { !($0.userAgent ?? "").contains("LocalUsage") })
+    }
+
+    @Test("Hidden limits send nothing and keep the saved sign-in for when they're shown again")
+    func hiddenLimitsKeepTheSignIn() async {
+        let store = MemoryLogins(["agy:cli": login("agy-token", expiresIn: 60)])
+        let log = RenewLog()
+        let http = HTTPLog(handler: unitedStates())
+        let hidden = await AccountQuotaLoader.load(
+            sources: [source("agy:cli", .antigravity, showsLimits: false)],
+            now: now,
+            send: { await http.send($0) },
+            sessions: sessions(store, log: log)
+        )
+        #expect(!hidden.blocked)
+        #expect(hidden.quotas.isEmpty)
+        #expect(await http.recorded().isEmpty)
+        #expect(await log.refreshTokens.isEmpty)
+        #expect(store.load(sourceID: "agy:cli")?.accessToken == "agy-token")
+
+        let shown = await AccountQuotaLoader.load(
+            sources: [source("agy:cli", .antigravity)],
+            now: now,
+            send: { await http.send($0) },
+            sessions: sessions(store, log: log) { $0 }
+        )
+        #expect(shown.quotas.map(\.windows.count) == [1])
+        #expect(await http.recorded().contains { $0.authorization == "Bearer agy-token" })
+    }
+
+    @Test("Limits are opt-in, including for sources saved before the setting existed")
+    func limitsAreOptIn() throws {
+        let legacy = #"{"id":"agy:antigravity","provider":"antigravity","displayName":"AGY","path":"/tmp/a","isEnabled":true,"isAutoDiscovered":true}"#
+        let decoded = try JSONDecoder().decode(TrackedSource.self, from: Data(legacy.utf8))
+        #expect(!decoded.showsAccountLimits)
+        #expect(!decoded.readsAccountLimits)
+        #expect(!TrackedSource(id: "c", provider: .claude, displayName: "c", path: "/tmp/c").readsAccountLimits)
+
+        var shown = decoded
+        shown.showsAccountLimits = true
+        let roundTrip = try JSONDecoder().decode(TrackedSource.self, from: JSONEncoder().encode(shown))
+        #expect(roundTrip == shown)
+        #expect(roundTrip.readsAccountLimits)
+    }
+
+    @Test("Token renewals carry the provider's client User-Agent")
+    func renewalsUseClientUserAgent() async throws {
+        let http = HTTPLog { _ in Self.ok(#"{"access_token":"a2","expires_in":3600}"#) }
+        _ = try await ClaudeAccountQuota.renew("r1") { await http.send($0) }
+        _ = try await AntigravityAccountQuota.renew(
+            "r1",
+            client: .init(id: "test-client-id", secret: "test-client-secret")
+        ) { await http.send($0) }
+        let agents = await http.recorded().map(\.userAgent)
+        #expect(agents == [ClaudeAccountQuota.userAgent, AntigravityAccountQuota.userAgent])
     }
 
     @Test("AGY OAuth client resolves from Info.plist or environment and refuses incomplete pairs")

@@ -84,10 +84,12 @@ struct AccountQuotaSection: View {
     }
 }
 
-/// Sign in, sign in again, or sign out of one source's LocalUsage login.
+/// Sign in, sign in again, or sign out of one source's LocalUsage login. Sign Out is only offered
+/// where the sign-in is managed (Settings), not on the limits card.
 struct AccountLoginControl: View {
     let store: UsageStore
     let source: TrackedSource
+    var offersSignOut: Bool = false
 
     @Environment(\.appLanguage) private var language
 
@@ -107,7 +109,9 @@ struct AccountLoginControl: View {
                 if quota.note == .expired {
                     Button(t.signInAgainButton) { store.signIn(source: source) }
                 }
-                Button(t.signOutButton) { store.signOut(source: source) }
+                if offersSignOut {
+                    Button(t.signOutButton) { store.signOut(source: source) }
+                }
             } else if quota != nil {
                 Spacer(minLength: 0)
                 Button(t.signInButton) { store.signIn(source: source) }

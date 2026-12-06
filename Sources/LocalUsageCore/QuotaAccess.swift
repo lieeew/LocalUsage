@@ -76,7 +76,7 @@ public enum AccountQuotaLoader {
         sessions: AccountSessions
     ) async -> AccountQuotaResult {
         let targets = sources.compactMap { source in
-            source.isEnabled ? source.provider.accountLimitsClient.map { (source, $0) } : nil
+            source.readsAccountLimits ? source.provider.accountLimitsClient.map { (source, $0) } : nil
         }
         guard !targets.isEmpty else {
             return AccountQuotaResult(blocked: false, quotas: [])
@@ -116,6 +116,8 @@ enum QuotaHTTP {
 enum QuotaRegionGate {
     static let addressURL = URL(string: "https://ipinfo.io/ip")!
     static let locationURL = URL(string: "https://ipinfo.io/json")!
+    /// A generic client name, so the IP lookup doesn't announce LocalUsage.
+    static let userAgent = "curl/8.7.1"
 
     static func allowsUnitedStates(send: QuotaHTTPSend) async -> Bool {
         guard let address = await plaintext(addressURL, send: send).map(normalizeIP),
@@ -155,7 +157,7 @@ enum QuotaRegionGate {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         request.httpMethod = "GET"
         request.setValue(accept, forHTTPHeaderField: "Accept")
-        request.setValue("LocalUsage/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         return request
     }
 

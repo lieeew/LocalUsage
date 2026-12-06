@@ -98,9 +98,19 @@ struct SettingsView: View {
 
                         Spacer()
 
-                        if source.provider.hasAccountLimits, source.isEnabled, !store.quotaAccessBlocked {
-                            AccountLoginControl(store: store, source: source)
+                        if source.readsAccountLimits, !store.quotaAccessBlocked {
+                            AccountLoginControl(store: store, source: source, offersSignOut: true)
                                 .fixedSize()
+                        }
+
+                        if source.provider.hasAccountLimits, source.isEnabled {
+                            Toggle(t.showAccountLimitsToggle, isOn: $source.showsAccountLimits)
+                                .toggleStyle(.checkbox)
+                                .controlSize(.small)
+                                .help(t.showAccountLimitsHelp)
+                                .onChange(of: source.showsAccountLimits) { _, _ in
+                                    store.accountLimitsVisibilityChanged(source)
+                                }
                         }
 
                         Button {

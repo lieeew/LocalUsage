@@ -194,9 +194,10 @@ extension AntigravityAccountQuota: AccountLimitsClient {
             "grant_type": "authorization_code",
             "redirect_uri": server.redirectURI,
             "code_verifier": pkce.verifier
-        ]), send: send)
+        ], userAgent: userAgent), send: send)
         var userInfo = URLRequest(url: userInfoURL, timeoutInterval: 15)
         userInfo.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
+        userInfo.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         let email = (try? await send(userInfo)).flatMap { QuotaJSON.object($0.body)?["email"] as? String }
         return token.login(now: Date(), keepingRefreshToken: nil, email: email)
     }
@@ -217,6 +218,6 @@ extension AntigravityAccountQuota: AccountLimitsClient {
             "client_secret": client.secret,
             "refresh_token": refreshToken,
             "grant_type": "refresh_token"
-        ]), send: send)
+        ], userAgent: userAgent), send: send)
     }
 }

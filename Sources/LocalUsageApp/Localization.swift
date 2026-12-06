@@ -306,6 +306,11 @@ struct L10n {
         }
     }
 
+    var showAccountLimitsToggle: String { t("Show limits", "显示限额") }
+    var showAccountLimitsHelp: String {
+        t("Sign in and show this account's 5-hour / weekly limits. Turning it off keeps the sign-in.",
+          "登录并显示该账号的 5 小时 / 每周限额。关闭只是不展示、不请求，不会退出登录。")
+    }
     var signInButton: String { t("Sign In", "登录") }
     var signInAgainButton: String { t("Sign In Again", "重新登录") }
     var signOutButton: String { t("Sign Out", "退出登录") }

@@ -267,7 +267,7 @@ struct DashboardWindowView: View {
                         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 }
 
-                if snap.source.provider.hasAccountLimits {
+                if snap.source.readsAccountLimits {
                     AccountQuotaSection(store: store, source: snap.source)
                 }
 

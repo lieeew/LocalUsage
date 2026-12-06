@@ -89,10 +89,11 @@ extension ClaudeAccountQuota: AccountLimitsClient {
             "state": state,
             "redirect_uri": server.redirectURI,
             "code_verifier": pkce.verifier
-        ]), send: send)
+        ], userAgent: userAgent), send: send)
         var profile = URLRequest(url: profileURL, timeoutInterval: 15)
         profile.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
         profile.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+        profile.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         let body = (try? await send(profile)).flatMap { QuotaJSON.object($0.body) }
         let email = (body?["account"] as? [String: Any])?["email"] as? String ?? body?["email"] as? String
         return token.login(now: Date(), keepingRefreshToken: nil, email: email)
@@ -105,6 +106,6 @@ extension ClaudeAccountQuota: AccountLimitsClient {
             "refresh_token": refreshToken,
             "client_id": oauthClientID,
             "scope": scopes
-        ]), send: send)
+        ], userAgent: userAgent), send: send)
     }
 }
