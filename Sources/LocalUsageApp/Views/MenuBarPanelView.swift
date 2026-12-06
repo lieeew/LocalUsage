@@ -284,6 +284,14 @@ struct MenuBarPanelView: View {
                     label: t.metricRequests,
                     value: UsageFormat.exactInt(Int64(s.windowRequestCount))
                 )
+                if snap.source.provider == .claude || snap.source.provider == .antigravity {
+                    AccountQuotaSection(
+                        provider: snap.source.provider,
+                        blocked: store.quotaAccessBlocked,
+                        quota: store.quotaBySourceID[snap.source.id],
+                        embedded: true
+                    )
+                }
                 if let warning = snap.warning {
                     Label(warning.message(language: store.language), systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 11))
@@ -313,7 +321,7 @@ struct MenuBarPanelView: View {
             }
             Spacer()
             CircleIconButton(systemName: "arrow.clockwise", help: t.refreshButton, isBusy: store.isScanning) {
-                Task { await store.refreshAll() }
+                Task { await store.refreshAll(userInitiated: true) }
             }
             .disabled(store.isScanning)
             CircleIconButton(systemName: "macwindow", help: t.openDashboardButton) {
@@ -321,7 +329,7 @@ struct MenuBarPanelView: View {
             }
             Menu {
                 Button(t.openDashboardButton) { openDashboard() }
-                Button(t.refreshButton) { Task { await store.refreshAll() } }
+                Button(t.refreshButton) { Task { await store.refreshAll(userInitiated: true) } }
                     .disabled(store.isScanning)
                 Button(t.sidebarSettings) {
                     store.selectedNav = .settings

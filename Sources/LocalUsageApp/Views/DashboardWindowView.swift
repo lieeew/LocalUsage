@@ -21,6 +21,11 @@ struct DashboardWindowView: View {
         .environment(\.appLanguage, store.language)
         .environment(\.locale, store.language.locale)
         .frame(minWidth: 880, minHeight: 620)
+        .alert(store.l10n.quotaAccessAlertTitle, isPresented: $store.showQuotaAccessAlert) {
+            Button(store.l10n.dismissButton, role: .cancel) {}
+        } message: {
+            Text(store.l10n.quotaAccessAlertMessage)
+        }
     }
 
     // MARK: - Sidebar
@@ -47,7 +52,6 @@ struct DashboardWindowView: View {
             sidebarProviderSection(.claude, header: t.sidebarClaudeAccounts)
             sidebarProviderSection(.antigravity, header: t.sidebarAntigravity)
             sidebarProviderSection(.cursor, header: t.sidebarCursor)
-            sidebarProviderSection(.grok, header: t.sidebarGrok)
 
             Section(t.sidebarPreferences) {
                 NavigationLink(value: DashboardNavItem.settings) {
@@ -244,7 +248,6 @@ struct DashboardWindowView: View {
     }
 
     private func sourceDetailView(_ snap: SourceUsageSnapshot) -> some View {
-        let t = store.l10n
         let summary = store.summary(for: snap)
         let accent = BrandPalette.color(for: snap.source.provider)
 
@@ -262,6 +265,14 @@ struct DashboardWindowView: View {
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                }
+
+                if snap.source.provider == .claude || snap.source.provider == .antigravity {
+                    AccountQuotaSection(
+                        provider: snap.source.provider,
+                        blocked: store.quotaAccessBlocked,
+                        quota: store.quotaBySourceID[snap.source.id]
+                    )
                 }
 
                 AccountCardView(
@@ -336,7 +347,7 @@ struct DashboardWindowView: View {
                 size: 30,
                 isBusy: store.isScanning
             ) {
-                Task { await store.refreshAll() }
+                Task { await store.refreshAll(userInitiated: true) }
             }
             .keyboardShortcut("r", modifiers: .command)
             .disabled(store.isScanning)

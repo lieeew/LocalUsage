@@ -72,7 +72,6 @@ struct L10n {
     var sidebarClaudeAccounts: String { t("Claude Accounts", "Claude 账号") }
     var sidebarAntigravity: String { "Antigravity (AGY)" }
     var sidebarCursor: String { "Cursor" }
-    var sidebarGrok: String { "Grok" }
     var sidebarPreferences: String { t("Preferences", "配置") }
     var sidebarSettings: String { t("Settings & Sources", "设置与数据源") }
 
@@ -83,7 +82,7 @@ struct L10n {
 
     var totalConsumptionTitle: String { t("Total Consumption", "总消耗汇总") }
     var totalConsumptionSubtitle: String {
-        t("Combined across all enabled Claude, AGY, Cursor & Grok sources", "合并全部启用的 Claude / AGY / Cursor / Grok 数据源")
+        t("Combined across all enabled Claude, AGY & Cursor sources", "合并全部启用的 Claude / AGY / Cursor 数据源")
     }
     var accountsAndDirectoriesHeading: String { t("Accounts & Directories", "各账号与目录明细") }
 
@@ -100,8 +99,8 @@ struct L10n {
     var emptyStateTitle: String { t("No usage sources yet", "还没有可用的数据源") }
     var emptyStateMessage: String {
         t(
-            "Re-scan the default locations or add a Claude / AGY / Cursor / Grok data directory to start tracking usage.",
-            "重新扫描默认位置，或手动添加 Claude / AGY / Cursor / Grok 数据目录即可开始统计用量。"
+            "Re-scan the default locations or add a Claude / AGY / Cursor data directory to start tracking usage.",
+            "重新扫描默认位置，或手动添加 Claude / AGY / Cursor 数据目录即可开始统计用量。"
         )
     }
 
@@ -245,6 +244,64 @@ struct L10n {
     }
     var dismissButton: String { t("Dismiss", "关闭") }
 
+    // MARK: - Account limits
+
+    var quotaAccessAlertTitle: String { t("Limits not requested", "限额未请求") }
+    var quotaAccessAlertMessage: String {
+        t(
+            "This IP is not in the United States, so Claude and AGY limits were not requested.",
+            "当前 IP 不在美国，已停止请求 Claude 与 AGY 的限额。"
+        )
+    }
+
+    func quotaWindowTitle(_ id: String) -> String {
+        switch id {
+        case "five_hour": return t("5-hour", "5 小时")
+        case "seven_day": return t("Weekly", "周限额")
+        case "seven_day_sonnet": return t("Sonnet weekly", "Sonnet 周限额")
+        case "gemini-5h": return t("Gemini 5-hour", "Gemini 5 小时")
+        case "gemini-weekly": return t("Gemini weekly", "Gemini 周限额")
+        case "argon-weekly": return t("Argon weekly", "Argon 周限额")
+        default:
+            if id.hasPrefix("weekly_scoped:") {
+                let name = String(id.dropFirst("weekly_scoped:".count))
+                return language == .zhHans ? "\(name) 周限额" : "\(name) weekly"
+            }
+            return id
+        }
+    }
+
+    func quotaRemaining(_ percent: Int) -> String {
+        language == .zhHans ? "剩余 \(percent)%" : "\(percent)% left"
+    }
+
+    func quotaResets(in interval: String) -> String {
+        language == .zhHans ? "\(interval)后重置" : "Resets in \(interval)"
+    }
+
+    /// `6d 0h` once a full day remains, otherwise `3h 5m`.
+    func quotaResetInterval(until date: Date, now: Date = Date()) -> String {
+        let minutes = max(0, Int(date.timeIntervalSince(now) / 60))
+        let days = minutes / 1_440
+        let hours = (minutes % 1_440) / 60
+        let mins = minutes % 60
+        if days > 0 {
+            return language == .zhHans ? "\(days)天\(hours)小时" : "\(days)d \(hours)h"
+        }
+        return language == .zhHans ? "\(hours)小时\(mins)分" : "\(hours)h \(mins)m"
+    }
+
+    func quotaNote(_ note: AccountQuotaNote) -> String {
+        switch note {
+        case .signedOut:
+            return t("This account has no usage credentials.", "这个账号没有用量凭据。")
+        case .expired:
+            return t("This account's login expired. Sign in again for this account.", "这个账号的登录已过期，请在这个账号里重新登录。")
+        case .requestFailed:
+            return t("Couldn't read this account's limits.", "没能读到这个账号的限额。")
+        }
+    }
+
     var generalSectionTitle: String { t("General", "常规") }
     var languageLabel: String { t("Language", "界面语言") }
     var refreshIntervalLabel: String { t("Auto-Refresh Interval", "自动刷新频率") }
@@ -283,10 +340,9 @@ struct L10n {
 
     var launchAtLoginLabel: String { t("Launch LocalUsage at macOS login", "登录 macOS 时自动启动 LocalUsage") }
 
-    var sourcesSectionTitle: String { t("Accounts & Local Directories (Claude / AGY / Cursor / Grok)", "账号与本地目录（Claude / AGY / Cursor / Grok）") }
+    var sourcesSectionTitle: String { t("Accounts & Local Directories (Claude / AGY / Cursor)", "账号与本地目录（Claude / AGY / Cursor）") }
     var addClaudeDir: String { t("Add Claude Directory", "添加 Claude 目录") }
     var addAGYDir: String { t("Add AGY Directory", "添加 AGY 目录") }
-    var addGrokDir: String { t("Add Grok Directory", "添加 Grok 目录") }
     var rediscoverButton: String { t("Re-scan Defaults", "重新自动发现") }
     var displayNamePlaceholder: String { t("Display Name", "显示名称") }
     var showInFinderHelp: String { t("Show in Finder", "在 Finder 中打开目录") }
@@ -382,8 +438,6 @@ struct L10n {
             return t("Select an AGY data directory containing conversations/ (e.g. ~/.gemini/antigravity-work)", "选择包含 conversations/ 的 AGY 数据目录（如 ~/.gemini/antigravity-work）")
         case .cursor:
             return t("Select a Cursor data directory (e.g. ~/.cursor)", "选择 Cursor 数据目录（如 ~/.cursor）")
-        case .grok:
-            return t("Select a Grok home containing agent-host/sessions (e.g. ~/.grok)", "选择包含 agent-host/sessions 的 Grok 目录（如 ~/.grok）")
         }
     }
 

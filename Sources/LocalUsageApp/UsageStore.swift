@@ -88,6 +88,10 @@ final class UsageStore {
     var isRebuildingCache: Bool = false
     var pricingMetadata = PricingCatalogMetadata(modelCount: 0)
     var cacheStats: UsageCacheStore.CacheStats = UsageCacheStore.CacheStats()
+    /// Remote 5-hour and weekly limits, keyed by source id. Empty while the IP gate is closed.
+    var quotaBySourceID: [String: AccountQuota] = [:]
+    var quotaAccessBlocked = false
+    var showQuotaAccessAlert = false
 
     /// Derived data, recomputed only when snapshots, enabled sources or the selected range change,
     /// so view bodies never re-merge or re-summarize on unrelated state changes (hover, scanning flag…).
@@ -116,6 +120,7 @@ final class UsageStore {
     private let scanners: [ProviderKind: any UsageScanning]
     @ObservationIgnored private var refreshTimer: Timer?
     @ObservationIgnored private var pendingRefresh = false
+    @ObservationIgnored private var quotaRefreshUserInitiated = false
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var noticeDismissTask: Task<Void, Never>?
 
@@ -234,10 +239,13 @@ final class UsageStore {
         return models.sorted()
     }
 
-    /// Runs a full incremental scan. Calls made while a scan is in flight are coalesced into
-    /// one follow-up scan, so config changes (new source, custom rates, CSV import) are never dropped.
+    /// Runs a full incremental scan, then the per-account quota read when the IP gate is open.
+    /// Calls made while a scan is in flight are coalesced into one follow-up scan, so config
+    /// changes (new source, custom rates, CSV import) are never dropped.
     /// Every caller returns only once that whole scan (including the follow-up) has finished.
-    func refreshAll() async {
+    /// `userInitiated` is the refresh button: a blocked IP alerts again. The timer does not.
+    func refreshAll(userInitiated: Bool = false) async {
+        if userInitiated { quotaRefreshUserInitiated = true }
         if let scanTask {
             pendingRefresh = true
             await scanTask.value
@@ -250,12 +258,31 @@ final class UsageStore {
                 scanTask = nil
             }
             repeat {
+                let manual = quotaRefreshUserInitiated
+                quotaRefreshUserInitiated = false
                 pendingRefresh = false
+                async let quotas: Void = refreshQuotas(userInitiated: manual)
                 await performScan()
+                await quotas
             } while pendingRefresh
         }
         scanTask = task
         await task.value
+    }
+
+    private func refreshQuotas(userInitiated: Bool) async {
+        let sources = config.sources
+        let result = await AccountQuotaLoader.load(sources: sources, retryDeniedKeychain: userInitiated)
+        let wasBlocked = quotaAccessBlocked
+        quotaAccessBlocked = result.blocked
+        quotaBySourceID = Dictionary(result.quotas.map { ($0.sourceID, $0) }, uniquingKeysWith: { _, last in last })
+        if result.blocked {
+            if userInitiated || !wasBlocked {
+                showQuotaAccessAlert = true
+            }
+        } else {
+            showQuotaAccessAlert = false
+        }
     }
 
     private func performScan() async {
