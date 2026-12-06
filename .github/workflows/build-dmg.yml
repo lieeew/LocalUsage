@@ -60,6 +60,9 @@ jobs:
         run: swift test
 
       - name: Build release .app and package .dmg
+        env:
+          LOCALUSAGE_AGY_OAUTH_CLIENT_ID: ${{ secrets.LOCALUSAGE_AGY_OAUTH_CLIENT_ID }}
+          LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET: ${{ secrets.LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET }}
         run: bash scripts/build-app.sh --dmg --version "${{ steps.version.outputs.version }}"
 
       - name: Verify DMG integrity and checksum

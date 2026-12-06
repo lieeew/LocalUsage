@@ -284,13 +284,8 @@ struct MenuBarPanelView: View {
                     label: t.metricRequests,
                     value: UsageFormat.exactInt(Int64(s.windowRequestCount))
                 )
-                if snap.source.provider == .claude || snap.source.provider == .antigravity {
-                    AccountQuotaSection(
-                        provider: snap.source.provider,
-                        blocked: store.quotaAccessBlocked,
-                        quota: store.quotaBySourceID[snap.source.id],
-                        embedded: true
-                    )
+                if snap.source.provider.hasAccountLimits {
+                    AccountQuotaSection(store: store, source: snap.source, embedded: true)
                 }
                 if let warning = snap.warning {
                     Label(warning.message(language: store.language), systemImage: "exclamationmark.triangle.fill")

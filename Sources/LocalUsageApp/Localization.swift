@@ -26,10 +26,12 @@ enum StatusNotice: Equatable {
     case launchAtLoginFailed(String)
     case notificationsDenied
     case dailyReportSent
+    case signedIn(label: String)
+    case signInFailed(String)
 
     var isError: Bool {
         switch self {
-        case .csvImportFailed, .pricingSyncFailed, .launchAtLoginFailed, .directoryAlreadyTracked, .notificationsDenied: return true
+        case .csvImportFailed, .pricingSyncFailed, .launchAtLoginFailed, .directoryAlreadyTracked, .notificationsDenied, .signInFailed: return true
         default: return false
         }
     }
@@ -49,6 +51,8 @@ enum StatusNotice: Equatable {
         case (.launchAtLoginFailed(let a), .launchAtLoginFailed(let b)): return a == b
         case (.notificationsDenied, .notificationsDenied): return true
         case (.dailyReportSent, .dailyReportSent): return true
+        case (.signedIn(let a), .signedIn(let b)): return a == b
+        case (.signInFailed(let a), .signInFailed(let b)): return a == b
         default: return false
         }
     }
@@ -294,13 +298,20 @@ struct L10n {
     func quotaNote(_ note: AccountQuotaNote) -> String {
         switch note {
         case .signedOut:
-            return t("This account has no usage credentials.", "这个账号没有用量凭据。")
+            return t("Sign in to show this account's limits.", "登录后显示这个账号的限额。")
         case .expired:
-            return t("This account's login expired. Sign in again for this account.", "这个账号的登录已过期，请在这个账号里重新登录。")
+            return t("This sign-in expired. Sign in again.", "登录已过期，请重新登录。")
         case .requestFailed:
             return t("Couldn't read this account's limits.", "没能读到这个账号的限额。")
         }
     }
+
+    var signInButton: String { t("Sign In", "登录") }
+    var signInAgainButton: String { t("Sign In Again", "重新登录") }
+    var signOutButton: String { t("Sign Out", "退出登录") }
+    var signInWaiting: String { t("Waiting for the browser…", "等待浏览器完成登录…") }
+    var signInCancelButton: String { t("Cancel", "取消") }
+    var signedInFallbackLabel: String { t("Signed in", "已登录") }
 
     var generalSectionTitle: String { t("General", "常规") }
     var languageLabel: String { t("Language", "界面语言") }
@@ -495,6 +506,10 @@ struct L10n {
             )
         case .dailyReportSent:
             return t("Daily report notification sent", "日报通知已发送")
+        case .signedIn(let label):
+            return language == .zhHans ? "已登录 \(label)" : "Signed in to \(label)"
+        case .signInFailed(let detail):
+            return language == .zhHans ? "登录失败：\(detail)" : "Sign-in failed: \(detail)"
         }
     }
 }

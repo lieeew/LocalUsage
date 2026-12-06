@@ -53,6 +53,9 @@ while [[ $# -gt 0 ]]; do
       echo "  --install            Install built app into \$INSTALL_DIR (default: ~/Applications)"
       echo "  --install-dir <dir>  Override installation directory (e.g. /Applications)"
       echo "  --open               Launch the app after building/installing"
+      echo ""
+      echo "Optional environment (or gitignored .env.local):"
+      echo "  LOCALUSAGE_AGY_OAUTH_CLIENT_ID / LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET"
       exit 0
       ;;
     *)
@@ -210,6 +213,34 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+
+# Load optional build-time AGY OAuth client config from .env.local only when neither env var is set.
+if [[ -z "${LOCALUSAGE_AGY_OAUTH_CLIENT_ID:-}" && -z "${LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET:-}" && -f "$ROOT_DIR/.env.local" ]]; then
+  while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    line="${raw_line%$'\r'}"
+    line="${line#export }"
+    key="${line%%=*}"
+    [[ "$key" == "$line" ]] && continue
+    val="${line#*=}"
+    case "$val" in
+      \"*\") val="${val#\"}" ; val="${val%\"}" ;;
+      \'*\') val="${val#\'}" ; val="${val%\'}" ;;
+    esac
+    case "$key" in
+      LOCALUSAGE_AGY_OAUTH_CLIENT_ID) LOCALUSAGE_AGY_OAUTH_CLIENT_ID="$val" ;;
+      LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET) LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET="$val" ;;
+    esac
+  done < "$ROOT_DIR/.env.local"
+fi
+
+if [[ -n "${LOCALUSAGE_AGY_OAUTH_CLIENT_ID:-}" && -n "${LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET:-}" ]]; then
+  plutil -replace LocalUsageAntigravityOAuthClientID -string "$LOCALUSAGE_AGY_OAUTH_CLIENT_ID" "$CONTENTS_DIR/Info.plist"
+  plutil -replace LocalUsageAntigravityOAuthClientSecret -string "$LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET" "$CONTENTS_DIR/Info.plist"
+elif [[ -n "${LOCALUSAGE_AGY_OAUTH_CLIENT_ID:-}" || -n "${LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET:-}" ]]; then
+  echo "Warning: only one of LOCALUSAGE_AGY_OAUTH_CLIENT_ID / LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET is set; skipping AGY OAuth injection." >&2
+else
+  echo "Note: LOCALUSAGE_AGY_OAUTH_CLIENT_ID/SECRET not set; AGY in-app sign-in disabled in this build."
+fi
 
 echo "[5/5] Ad-hoc signing $APP_BUNDLE..."
 codesign --force --deep --sign - "$APP_BUNDLE"

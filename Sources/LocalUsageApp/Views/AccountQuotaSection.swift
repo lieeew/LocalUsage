@@ -1,11 +1,10 @@
 import SwiftUI
 import LocalUsageCore
 
-/// 5-hour and weekly limits for one Claude or AGY account.
+/// 5-hour and weekly limits for one Claude or AGY account, with its LocalUsage sign-in.
 struct AccountQuotaSection: View {
-    let provider: ProviderKind
-    let blocked: Bool
-    let quota: AccountQuota?
+    let store: UsageStore
+    let source: TrackedSource
     var embedded: Bool = false
 
     @Environment(\.appLanguage) private var language
@@ -13,15 +12,15 @@ struct AccountQuotaSection: View {
     private var t: L10n { L10n(language) }
 
     var body: some View {
-        if blocked {
+        if store.quotaAccessBlocked {
             framed { noteLabel(t.quotaAccessAlertMessage) }
-        } else if let quota, quota.note != nil || !quota.windows.isEmpty {
+        } else if let quota = store.quotaBySourceID[source.id] {
             framed { quotaBody(quota) }
         }
     }
 
     private func quotaBody(_ quota: AccountQuota) -> some View {
-        let accent = BrandPalette.color(for: provider)
+        let accent = BrandPalette.color(for: source.provider)
         return VStack(alignment: .leading, spacing: embedded ? 8 : 10) {
             if let note = quota.note {
                 noteLabel(t.quotaNote(note))
@@ -50,6 +49,7 @@ struct AccountQuotaSection: View {
                     }
                 }
             }
+            AccountLoginControl(store: store, source: source)
         }
     }
 
@@ -81,5 +81,48 @@ struct AccountQuotaSection: View {
         remaining <= 0.2
             ? Color(red: 0.90, green: 0.33, blue: 0.28)
             : Color(red: 0.30, green: 0.69, blue: 0.40)
+    }
+}
+
+/// Sign in, sign in again, or sign out of one source's LocalUsage login.
+struct AccountLoginControl: View {
+    let store: UsageStore
+    let source: TrackedSource
+
+    @Environment(\.appLanguage) private var language
+
+    private var t: L10n { L10n(language) }
+
+    var body: some View {
+        let quota = store.quotaBySourceID[source.id]
+        HStack(spacing: 8) {
+            if store.signingInSourceIDs.contains(source.id) {
+                ProgressView().controlSize(.mini)
+                caption(t.signInWaiting)
+                Spacer(minLength: 4)
+                Button(t.signInCancelButton) { store.cancelSignIn(sourceID: source.id) }
+            } else if let quota, quota.isSignedIn {
+                caption(quota.email ?? t.signedInFallbackLabel)
+                Spacer(minLength: 4)
+                if quota.note == .expired {
+                    Button(t.signInAgainButton) { store.signIn(source: source) }
+                }
+                Button(t.signOutButton) { store.signOut(source: source) }
+            } else if quota != nil {
+                Spacer(minLength: 0)
+                Button(t.signInButton) { store.signIn(source: source) }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10.5))
+            .foregroundStyle(BrandPalette.labelMuted)
+            .lineLimit(1)
+            .truncationMode(.middle)
     }
 }

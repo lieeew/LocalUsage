@@ -6,68 +6,13 @@ enum KeychainReadOutcome: Equatable, Sendable {
     case denied
 }
 
-/// In-memory cache for read-only keychain lookups.
-/// Remembers `.value` until invalidated (e.g. token expiry / 401) and remembers `.denied`
-/// until the user explicitly requests a retry, while allowing `.missing` items to be discovered
-/// automatically after the user signs in later.
-final class KeychainReadCache: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entries: [String: KeychainReadOutcome] = [:]
-
-    func read(key: String, retryDenied: Bool, load: () -> KeychainReadOutcome) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        if case .value(let text) = entries[key] {
-            return text
-        }
-        if case .denied = entries[key], !retryDenied {
-            return nil
-        }
-        switch load() {
-        case .value(let text):
-            entries[key] = .value(text)
-            return text
-        case .denied:
-            entries[key] = .denied
-            return nil
-        case .missing:
-            entries.removeValue(forKey: key)
-            return nil
-        }
-    }
-
-    func invalidate(key: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        entries.removeValue(forKey: key)
-    }
-}
-
-/// Strictly read-only macOS keychain reader using `/usr/bin/security find-generic-password`.
+/// macOS keychain access through `/usr/bin/security`.
 ///
-/// External CLI tools (Claude Code, `agy` / `go-keyring`) create their generic-password items via
-/// `/usr/bin/security` in the `apple-tool:` partition. Reading through the same Apple-signed tool
-/// avoids keychain password prompts across ad-hoc app rebuilds and guarantees LocalUsage can never
-/// mutate item ACLs, `partition_id`, or stored secrets.
+/// Items written and read through the same Apple-signed tool live in its `apple-tool:` partition, so
+/// LocalUsage's ad-hoc signature changing on every rebuild never triggers a keychain password prompt.
 enum KeychainSecretReader {
     static let securityBinaryPath = "/usr/bin/security"
     static let defaultTimeoutSeconds: TimeInterval = 5
-    private static let cache = KeychainReadCache()
-
-    static func read(service: String, account: String? = nil, retryDenied: Bool) -> String? {
-        cache.read(key: cacheKey(service: service, account: account), retryDenied: retryDenied) {
-            readGenericPassword(service: service, account: account)
-        }
-    }
-
-    /// Drops the in-memory copy so the next refresh picks up a token refreshed by the owning CLI.
-    static func invalidate(service: String, account: String? = nil) {
-        cache.invalidate(key: cacheKey(service: service, account: account))
-    }
-
-    private static func cacheKey(service: String, account: String?) -> String {
-        "\(service)\0\(account ?? "")"
-    }
 
     static func readGenericPassword(
         service: String,
@@ -79,11 +24,21 @@ enum KeychainSecretReader {
             arguments += ["-a", account]
         }
         arguments.append("-w")
+        guard let result = runSecurity(arguments, timeoutSeconds: timeoutSeconds) else { return .denied }
+        return parseProcessResult(terminationStatus: result.status, stdout: result.stdout)
+    }
 
+    /// Runs `security` with `arguments`, feeding `stdin` when given. Returns nil when it could not start or timed out.
+    static func runSecurity(
+        _ arguments: [String],
+        stdin: Data? = nil,
+        timeoutSeconds: TimeInterval = defaultTimeoutSeconds
+    ) -> (status: Int32, stdout: Data)? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: securityBinaryPath)
         process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
+        let stdinPipe = stdin.map { _ in Pipe() }
+        process.standardInput = stdinPipe ?? FileHandle.nullDevice
         let stdoutPipe = Pipe()
         process.standardOutput = stdoutPipe
         process.standardError = FileHandle.nullDevice
@@ -91,7 +46,11 @@ enum KeychainSecretReader {
         do {
             try process.run()
         } catch {
-            return .denied
+            return nil
+        }
+        if let stdin, let stdinPipe {
+            try? stdinPipe.fileHandleForWriting.write(contentsOf: stdin)
+            try? stdinPipe.fileHandleForWriting.close()
         }
 
         let timedOut = LockedFlag()
@@ -110,10 +69,7 @@ enum KeychainSecretReader {
         process.waitUntilExit()
         timeoutWork.cancel()
 
-        if timedOut.isSet {
-            return .denied
-        }
-        return parseProcessResult(terminationStatus: process.terminationStatus, stdout: stdout)
+        return timedOut.isSet ? nil : (process.terminationStatus, stdout)
     }
 
     static func parseProcessResult(terminationStatus: Int32, stdout: Data) -> KeychainReadOutcome {
@@ -129,8 +85,8 @@ enum KeychainSecretReader {
         }
     }
 
-    /// Decodes an even-length hex string (used both by `go-keyring-encoded:` and by
-    /// `/usr/bin/security find-generic-password -w` when a secret contains non-ASCII or control bytes).
+    /// Decodes an even-length hex string (`security find-generic-password -w` prints a secret holding
+    /// non-ASCII or control bytes as hex).
     static func decodeHex(_ text: String) -> Data? {
         guard !text.isEmpty, text.count.isMultiple(of: 2) else { return nil }
         var data = Data(capacity: text.count / 2)
@@ -142,6 +98,10 @@ enum KeychainSecretReader {
             index = next
         }
         return data
+    }
+
+    static func encodeHex(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
     }
 }
 
