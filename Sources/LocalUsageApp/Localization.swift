@@ -72,7 +72,6 @@ struct L10n {
     var sidebarClaudeAccounts: String { t("Claude Accounts", "Claude 账号") }
     var sidebarAntigravity: String { "Antigravity (AGY)" }
     var sidebarCursor: String { "Cursor" }
-    var sidebarGrok: String { "Grok" }
     var sidebarPreferences: String { t("Preferences", "配置") }
     var sidebarSettings: String { t("Settings & Sources", "设置与数据源") }
 
@@ -83,7 +82,7 @@ struct L10n {
 
     var totalConsumptionTitle: String { t("Total Consumption", "总消耗汇总") }
     var totalConsumptionSubtitle: String {
-        t("Combined across all enabled Claude, AGY, Cursor & Grok sources", "合并全部启用的 Claude / AGY / Cursor / Grok 数据源")
+        t("Combined across all enabled Claude, AGY & Cursor sources", "合并全部启用的 Claude / AGY / Cursor 数据源")
     }
     var accountsAndDirectoriesHeading: String { t("Accounts & Directories", "各账号与目录明细") }
 
@@ -100,8 +99,8 @@ struct L10n {
     var emptyStateTitle: String { t("No usage sources yet", "还没有可用的数据源") }
     var emptyStateMessage: String {
         t(
-            "Re-scan the default locations or add a Claude / AGY / Cursor / Grok data directory to start tracking usage.",
-            "重新扫描默认位置，或手动添加 Claude / AGY / Cursor / Grok 数据目录即可开始统计用量。"
+            "Re-scan the default locations or add a Claude / AGY / Cursor data directory to start tracking usage.",
+            "重新扫描默认位置，或手动添加 Claude / AGY / Cursor 数据目录即可开始统计用量。"
         )
     }
 
@@ -343,10 +342,9 @@ struct L10n {
 
     var launchAtLoginLabel: String { t("Launch LocalUsage at macOS login", "登录 macOS 时自动启动 LocalUsage") }
 
-    var sourcesSectionTitle: String { t("Accounts & Local Directories (Claude / AGY / Cursor / Grok)", "账号与本地目录（Claude / AGY / Cursor / Grok）") }
+    var sourcesSectionTitle: String { t("Accounts & Local Directories (Claude / AGY / Cursor)", "账号与本地目录（Claude / AGY / Cursor）") }
     var addClaudeDir: String { t("Add Claude Directory", "添加 Claude 目录") }
     var addAGYDir: String { t("Add AGY Directory", "添加 AGY 目录") }
-    var addGrokDir: String { t("Add Grok Directory", "添加 Grok 目录") }
     var rediscoverButton: String { t("Re-scan Defaults", "重新自动发现") }
     var displayNamePlaceholder: String { t("Display Name", "显示名称") }
     var showInFinderHelp: String { t("Show in Finder", "在 Finder 中打开目录") }
@@ -442,8 +440,6 @@ struct L10n {
             return t("Select an AGY data directory containing conversations/ (e.g. ~/.gemini/antigravity-work)", "选择包含 conversations/ 的 AGY 数据目录（如 ~/.gemini/antigravity-work）")
         case .cursor:
             return t("Select a Cursor data directory (e.g. ~/.cursor)", "选择 Cursor 数据目录（如 ~/.cursor）")
-        case .grok:
-            return t("Select a Grok home containing agent-host/sessions (e.g. ~/.grok)", "选择包含 agent-host/sessions 的 Grok 目录（如 ~/.grok）")
         }
     }
 

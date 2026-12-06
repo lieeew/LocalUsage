@@ -30,12 +30,6 @@ struct ProviderIconView: View {
             antigravityIcon
         case .cursor:
             CursorCubeIcon(isDark: colorScheme == .dark)
-        case .grok:
-            GrokMarkShape()
-                .fill(
-                    colorScheme == .dark ? Color(white: 0.93) : Color(white: 0.12),
-                    style: FillStyle(eoFill: true)
-                )
         }
     }
 
@@ -410,25 +404,5 @@ private struct CursorCubeIcon: View {
                 style: StrokeStyle(lineWidth: strokeWidth, lineJoin: .round)
             )
         }
-    }
-}
-
-// MARK: - Grok Mark
-
-/// Monochrome disc with an offset cutout, readable at menu-bar size.
-private struct GrokMarkShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let c = IconCoordSpace(in: rect)
-        var p = Path()
-        p.addEllipse(in: ellipse(c, cx: 50, cy: 50, r: 34))
-        p.addEllipse(in: ellipse(c, cx: 62, cy: 40, r: 26))
-        return p
-    }
-
-    private func ellipse(_ c: IconCoordSpace, cx: CGFloat, cy: CGFloat, r: CGFloat) -> CGRect {
-        let center = c.pt(cx, cy)
-        let edge = c.pt(cx + r, cy)
-        let radius = abs(edge.x - center.x)
-        return CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
     }
 }

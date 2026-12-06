@@ -289,4 +289,40 @@ struct PricingAndAggregatorTests {
         #expect(syncResult.formattedSourceLabel(language: .en).contains("GitHub repo snapshot"))
         #expect(syncResult.formattedSourceLabel(language: .zhHans).contains("GitHub 仓库快照"))
     }
+
+    @Test("AppConfig ignores removed provider entries while preserving remaining sources and settings")
+    func appConfigSkipsUnknownProviders() throws {
+        let json = """
+        {
+          "language": "zh-Hans",
+          "menuBarMetric": "tokens",
+          "refreshIntervalSeconds": 900,
+          "sources": [
+            {
+              "id": "claude:default",
+              "provider": "claude",
+              "displayName": "Claude (Default)",
+              "path": "/Users/test/.claude",
+              "isEnabled": true,
+              "isAutoDiscovered": true
+            },
+            {
+              "id": "grok:default",
+              "provider": "grok",
+              "displayName": "Grok",
+              "path": "/Users/test/.grok",
+              "isEnabled": true,
+              "isAutoDiscovered": true
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(AppConfig.self, from: json)
+        #expect(decoded.language == .zhHans)
+        #expect(decoded.menuBarMetric == .tokens)
+        #expect(decoded.refreshIntervalSeconds == 900)
+        #expect(decoded.sources.count == 1)
+        #expect(decoded.sources.first?.id == "claude:default")
+    }
 }

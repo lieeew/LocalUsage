@@ -4,7 +4,6 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
     case claude
     case antigravity
     case cursor
-    case grok
 
     public var id: String { rawValue }
 
@@ -13,7 +12,6 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
         case .claude: return "Claude"
         case .antigravity: return "Antigravity"
         case .cursor: return "Cursor"
-        case .grok: return "Grok"
         }
     }
 
@@ -22,7 +20,6 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
         case .claude: return "Claude"
         case .antigravity: return "AGY"
         case .cursor: return "Cursor"
-        case .grok: return "Grok"
         }
     }
 }
@@ -374,7 +371,6 @@ public struct CursorOfflineExtras: Codable, Hashable, Sendable {
 public enum SourceWarning: Codable, Hashable, Sendable {
     case missingProjectsDirectory
     case missingConversationsDirectory
-    case missingSessionsDirectory
     case custom(String)
 
     public func message(language: AppLanguage) -> String {
@@ -387,10 +383,6 @@ public enum SourceWarning: Codable, Hashable, Sendable {
             return "未找到 conversations 数据库目录"
         case (.missingConversationsDirectory, .en):
             return "conversations database directory not found"
-        case (.missingSessionsDirectory, .zhHans):
-            return "未找到 agent-host/sessions 用量目录"
-        case (.missingSessionsDirectory, .en):
-            return "agent-host/sessions usage directory not found"
         case (.custom(let text), _):
             return text
         }
@@ -515,7 +507,8 @@ public struct AppConfig: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.sources = try container.decodeIfPresent([TrackedSource].self, forKey: .sources) ?? []
+        self.sources = (try container.decodeIfPresent([FailableDecodable<TrackedSource>].self, forKey: .sources) ?? [])
+            .compactMap(\.value)
         self.refreshIntervalSeconds = Self.clampedRefreshInterval(
             try container.decodeIfPresent(Int.self, forKey: .refreshIntervalSeconds) ?? 60
         )
@@ -528,5 +521,13 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.dailyReportMinutes = Self.clampedDailyReportMinutes(
             try container.decodeIfPresent(Int.self, forKey: .dailyReportMinutes) ?? Self.defaultDailyReportMinutes
         )
+    }
+}
+
+private struct FailableDecodable<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        self.value = try? Value(from: decoder)
     }
 }

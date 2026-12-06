@@ -52,7 +52,6 @@ struct DashboardWindowView: View {
             sidebarProviderSection(.claude, header: t.sidebarClaudeAccounts)
             sidebarProviderSection(.antigravity, header: t.sidebarAntigravity)
             sidebarProviderSection(.cursor, header: t.sidebarCursor)
-            sidebarProviderSection(.grok, header: t.sidebarGrok)
 
             Section(t.sidebarPreferences) {
                 NavigationLink(value: DashboardNavItem.settings) {

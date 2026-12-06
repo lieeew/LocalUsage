@@ -128,7 +128,7 @@ public enum AccountQuotaLoader {
                             readKeychain: readAntigravityKeychain,
                             invalidateKeychain: invalidateAntigravityKeychain
                         )
-                    case .cursor, .grok:
+                    case .cursor:
                         fetched = FetchedAccountQuota(windows: [], note: nil)
                     }
                     return AccountQuota(sourceID: source.id, windows: fetched.windows, note: fetched.note)

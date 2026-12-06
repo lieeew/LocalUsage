@@ -74,10 +74,6 @@ enum BrandPalette {
     static let agyAccent = Color(red: 0.22, green: 0.66, blue: 0.84)
     static let agySecondary = Color(red: 0.34, green: 0.80, blue: 0.76)
     static let cursorAccent = Color(red: 0.58, green: 0.48, blue: 0.95)
-    static let grokAccent = dynamic(
-        light: NSColor(red: 0.12, green: 0.12, blue: 0.13, alpha: 1),
-        dark: NSColor(red: 0.93, green: 0.93, blue: 0.95, alpha: 1)
-    )
 
     // Surfaces & text adapt to light / dark appearance; brand accents stay fixed.
     static let windowBackground = dynamic(light: NSColor(white: 0.965, alpha: 1), dark: NSColor(white: 0.115, alpha: 1))
@@ -115,7 +111,6 @@ enum BrandPalette {
         case .claude: return claudeAccent
         case .antigravity: return agyAccent
         case .cursor: return cursorAccent
-        case .grok: return grokAccent
         }
     }
 
