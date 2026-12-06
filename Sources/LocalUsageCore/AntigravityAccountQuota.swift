@@ -10,7 +10,7 @@ enum AntigravityAccountQuota {
     static let loadPayload = Data(
         #"{"metadata":{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}}"#.utf8
     )
-    static let windowOrder = ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"]
+    static let windowOrder = ["gemini-5h", "gemini-weekly"]
     static let argonGroupName = "Gemini 4 Argon"
 
     static var userAgent: String {
@@ -131,8 +131,8 @@ enum AntigravityAccountQuota {
         var byID: [String: QuotaWindow] = [:]
         for bucket in standard.flatMap(buckets(in:)) {
             guard let id = bucket["bucketId"] as? String, windowOrder.contains(id), byID[id] == nil else { continue }
-            guard let fraction = remainingUsed(bucket) else { continue }
-            byID[id] = QuotaWindow(id: id, usedFraction: fraction, resetsAt: QuotaJSON.isoDate(bucket["resetTime"]))
+            guard !isUnusable(bucket), let fraction = remainingUsed(bucket) else { continue }
+            byID[id] = QuotaWindow(id: id, usedFraction: fraction, resetsAt: resetDate(bucket["resetTime"]))
         }
         var windows = windowOrder.compactMap { byID[$0] }
         if let argon = argonWindow(in: groups) {
@@ -151,7 +151,12 @@ enum AntigravityAccountQuota {
               !id.isEmpty, !windowOrder.contains(id),
               let fraction = remainingUsed(bucket)
         else { return nil }
-        return QuotaWindow(id: "argon-weekly", usedFraction: fraction, resetsAt: QuotaJSON.isoDate(bucket["resetTime"]))
+        return QuotaWindow(id: "argon-weekly", usedFraction: fraction, resetsAt: resetDate(bucket["resetTime"]))
+    }
+
+    private static func resetDate(_ value: Any?) -> Date? {
+        guard let date = QuotaJSON.isoDate(value), date.timeIntervalSince1970 > 0 else { return nil }
+        return date
     }
 
     /// A missing flag is usable. `true` or a non-boolean flag drops the bucket.

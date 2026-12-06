@@ -261,8 +261,6 @@ struct L10n {
         case "seven_day_sonnet": return t("Sonnet weekly", "Sonnet 周限额")
         case "gemini-5h": return t("Gemini 5-hour", "Gemini 5 小时")
         case "gemini-weekly": return t("Gemini weekly", "Gemini 周限额")
-        case "3p-5h": return t("Claude & GPT 5-hour", "Claude / GPT 5 小时")
-        case "3p-weekly": return t("Claude & GPT weekly", "Claude / GPT 周限额")
         case "argon-weekly": return t("Argon weekly", "Argon 周限额")
         default:
             if id.hasPrefix("weekly_scoped:") {

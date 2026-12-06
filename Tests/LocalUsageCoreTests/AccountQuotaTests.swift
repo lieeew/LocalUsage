@@ -374,8 +374,8 @@ struct AccountQuotaTests {
         #expect(byID["agy:antigravity"]?.windows.isEmpty == true)
         #expect(byID["agy:antigravity-cli"]?.note == nil)
         let windows = byID["agy:antigravity-cli"]?.windows ?? []
-        #expect(windows.map(\.id) == ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"])
-        let expected = [0.2, 0.75, 0.5, 1.0]
+        #expect(windows.map(\.id) == ["gemini-5h", "gemini-weekly"])
+        let expected = [0.2, 0.75]
         #expect(windows.count == expected.count)
         for pair in zip(windows.map(\.usedFraction), expected) {
             #expect(abs(pair.0 - pair.1) < 0.000_001)
@@ -498,6 +498,22 @@ struct AccountQuotaTests {
         ]}}
         """.data(using: .utf8)!
         #expect(AntigravityAccountQuota.parseSummary(ambiguous).isEmpty)
+
+        let epochAndDisabled = """
+        {"groups":[
+          {"displayName":"Gemini","buckets":[
+            {"bucketId":"gemini-5h","remainingFraction":1,"resetTime":"1970-01-01T00:00:00Z"},
+            {"bucketId":"gemini-weekly","remainingFraction":0.5,"disabled":true,"resetTime":"2026-12-10T00:00:00Z"}
+          ]},
+          {"displayName":"Claude","buckets":[
+            {"bucketId":"3p-5h","remainingFraction":0.5,"resetTime":"2026-12-06T01:00:00Z"},
+            {"bucketId":"3p-weekly","remainingFraction":0.5,"resetTime":"2026-12-10T00:00:00Z"}
+          ]}
+        ]}
+        """.data(using: .utf8)!
+        let filtered = AntigravityAccountQuota.parseSummary(epochAndDisabled)
+        #expect(filtered.map(\.id) == ["gemini-5h"])
+        #expect(filtered.first?.resetsAt == nil)
     }
 
     @Test("Cursor alone does not ask where the IP is")
