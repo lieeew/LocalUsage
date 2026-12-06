@@ -99,6 +99,9 @@ public struct TrackedSource: Identifiable, Codable, Hashable, Sendable {
     public var path: String
     public var isEnabled: Bool
     public var isAutoDiscovered: Bool
+    /// Opt-in for the 5-hour / weekly limits card. Off by default, because several sources (AGY
+    /// Desktop, CLI, IDE) usually share one account. Turning it off keeps the saved sign-in.
+    public var showsAccountLimits: Bool
 
     public init(
         id: String,
@@ -106,7 +109,8 @@ public struct TrackedSource: Identifiable, Codable, Hashable, Sendable {
         displayName: String,
         path: String,
         isEnabled: Bool = true,
-        isAutoDiscovered: Bool = true
+        isAutoDiscovered: Bool = true,
+        showsAccountLimits: Bool = false
     ) {
         self.id = id
         self.provider = provider
@@ -114,6 +118,22 @@ public struct TrackedSource: Identifiable, Codable, Hashable, Sendable {
         self.path = path
         self.isEnabled = isEnabled
         self.isAutoDiscovered = isAutoDiscovered
+        self.showsAccountLimits = showsAccountLimits
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, provider, displayName, path, isEnabled, isAutoDiscovered, showsAccountLimits
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        provider = try container.decode(ProviderKind.self, forKey: .provider)
+        displayName = try container.decode(String.self, forKey: .displayName)
+        path = try container.decode(String.self, forKey: .path)
+        isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        isAutoDiscovered = try container.decode(Bool.self, forKey: .isAutoDiscovered)
+        showsAccountLimits = try container.decodeIfPresent(Bool.self, forKey: .showsAccountLimits) ?? false
     }
 }
 

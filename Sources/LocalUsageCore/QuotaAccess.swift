@@ -23,13 +23,18 @@ public struct AccountQuota: Equatable, Sendable, Identifiable {
     public var sourceID: String
     public var windows: [QuotaWindow]
     public var note: AccountQuotaNote?
+    /// The LocalUsage sign-in's account, when there is one.
+    public var email: String?
 
     public var id: String { sourceID }
 
-    public init(sourceID: String, windows: [QuotaWindow], note: AccountQuotaNote?) {
+    public var isSignedIn: Bool { note != .signedOut }
+
+    public init(sourceID: String, windows: [QuotaWindow], note: AccountQuotaNote?, email: String? = nil) {
         self.sourceID = sourceID
         self.windows = windows
         self.note = note
+        self.email = email
     }
 }
 
@@ -56,47 +61,22 @@ public struct QuotaHTTPResponse: Equatable, Sendable {
 public typealias QuotaHTTPSend = @Sendable (URLRequest) async throws -> QuotaHTTPResponse
 
 public enum AccountQuotaLoader {
-    public static func load(
-        sources: [TrackedSource],
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-        now: Date = Date(),
-        retryDeniedKeychain: Bool = false
-    ) async -> AccountQuotaResult {
-        await load(
-            sources: sources,
-            homeDirectory: homeDirectory,
-            now: now,
-            send: QuotaHTTP.live,
-            readKeychain: { KeychainSecretReader.read(service: $0, retryDenied: retryDeniedKeychain) },
-            invalidateKeychain: { KeychainSecretReader.invalidate(service: $0) },
-            readAntigravityKeychain: {
-                KeychainSecretReader.read(
-                    service: AntigravityAccountQuota.keychainService,
-                    account: AntigravityAccountQuota.keychainAccount,
-                    retryDenied: retryDeniedKeychain
-                )
-            },
-            invalidateAntigravityKeychain: {
-                KeychainSecretReader.invalidate(
-                    service: AntigravityAccountQuota.keychainService,
-                    account: AntigravityAccountQuota.keychainAccount
-                )
-            }
-        )
+    private static let liveSessions = AccountSessions(store: KeychainAccountLoginStore()) { client, login in
+        try await AccountSignIn.renew(login, with: client, now: Date(), send: QuotaHTTP.live)
+    }
+
+    public static func load(sources: [TrackedSource], now: Date = Date()) async -> AccountQuotaResult {
+        await load(sources: sources, now: now, send: QuotaHTTP.live, sessions: liveSessions)
     }
 
     static func load(
         sources: [TrackedSource],
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         now: Date = Date(),
         send: @escaping QuotaHTTPSend,
-        readKeychain: @escaping @Sendable (String) -> String? = { _ in nil },
-        invalidateKeychain: @escaping @Sendable (String) -> Void = { _ in },
-        readAntigravityKeychain: @escaping @Sendable () -> String? = { nil },
-        invalidateAntigravityKeychain: @escaping @Sendable () -> Void = {}
+        sessions: AccountSessions
     ) async -> AccountQuotaResult {
-        let targets = sources.filter { source in
-            source.isEnabled && (source.provider == .claude || source.provider == .antigravity)
+        let targets = sources.compactMap { source in
+            source.readsAccountLimits ? source.provider.accountLimitsClient.map { (source, $0) } : nil
         }
         guard !targets.isEmpty else {
             return AccountQuotaResult(blocked: false, quotas: [])
@@ -106,32 +86,11 @@ public enum AccountQuotaLoader {
         }
 
         let quotas = await withTaskGroup(of: AccountQuota.self) { group in
-            for source in targets {
-                let directory = URL(fileURLWithPath: DateUtils.expandTilde(source.path), isDirectory: true)
+            for (source, client) in targets {
                 group.addTask {
-                    let fetched: FetchedAccountQuota
-                    switch source.provider {
-                    case .claude:
-                        fetched = await ClaudeAccountQuota.fetch(
-                            directory: directory,
-                            homeDirectory: homeDirectory,
-                            now: now,
-                            send: send,
-                            readKeychain: readKeychain,
-                            invalidateKeychain: invalidateKeychain
-                        )
-                    case .antigravity:
-                        fetched = await AntigravityAccountQuota.fetch(
-                            directory: directory,
-                            now: now,
-                            send: send,
-                            readKeychain: readAntigravityKeychain,
-                            invalidateKeychain: invalidateAntigravityKeychain
-                        )
-                    case .cursor:
-                        fetched = FetchedAccountQuota(windows: [], note: nil)
+                    await sessions.quota(for: source, client: client, now: now) { token in
+                        await client.fetch(accessToken: token, send: send)
                     }
-                    return AccountQuota(sourceID: source.id, windows: fetched.windows, note: fetched.note)
                 }
             }
             var collected: [AccountQuota] = []
@@ -157,6 +116,8 @@ enum QuotaHTTP {
 enum QuotaRegionGate {
     static let addressURL = URL(string: "https://ipinfo.io/ip")!
     static let locationURL = URL(string: "https://ipinfo.io/json")!
+    /// A generic client name, so the IP lookup doesn't announce LocalUsage.
+    static let userAgent = "curl/8.7.1"
 
     static func allowsUnitedStates(send: QuotaHTTPSend) async -> Bool {
         guard let address = await plaintext(addressURL, send: send).map(normalizeIP),
@@ -196,7 +157,7 @@ enum QuotaRegionGate {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         request.httpMethod = "GET"
         request.setValue(accept, forHTTPHeaderField: "Accept")
-        request.setValue("LocalUsage/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         return request
     }
 

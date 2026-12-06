@@ -1,95 +1,26 @@
-import CryptoKit
 import Foundation
-
-enum ClaudeConfigIdentity {
-    static let baseService = "Claude Code-credentials"
-
-    static func keychainService(configDirectory: URL, homeDirectory: URL) -> String {
-        let directory = configDirectory.standardizedFileURL.path
-        let defaultDirectory = homeDirectory.appendingPathComponent(".claude").standardizedFileURL.path
-        guard directory != defaultDirectory else { return baseService }
-        return "\(baseService)-\(hashSuffix(directory))"
-    }
-
-    static func hashSuffix(_ value: String) -> String {
-        let digest = SHA256.hash(data: Data(value.precomposedStringWithCanonicalMapping.utf8))
-        return digest.prefix(4).map { String(format: "%02x", $0) }.joined()
-    }
-}
 
 enum ClaudeAccountQuota {
     static let usageURL = URL(string: "https://api.anthropic.com/api/oauth/usage")!
     static let userAgent = "claude-cli/2.1.294 (external, cli)"
 
-    /// Strictly read-only: never refreshes OAuth tokens (Anthropic rotates refresh tokens on use)
-    /// and never writes back to macOS Keychain or `.credentials.json`.
-    static func fetch(
-        directory: URL,
-        homeDirectory: URL,
-        now: Date,
-        send: QuotaHTTPSend,
-        readKeychain: @Sendable (String) -> String?,
-        invalidateKeychain: @Sendable (String) -> Void = { _ in }
-    ) async -> FetchedAccountQuota {
-        let service = ClaudeConfigIdentity.keychainService(configDirectory: directory, homeDirectory: homeDirectory)
-        var candidates: [Credential] = []
-        if let text = readKeychain(service), let credential = Credential.parse(text, source: .keychain(service)) {
-            candidates.append(credential)
-        }
-        let fileURL = directory.appendingPathComponent(".credentials.json")
-        if let data = try? Data(contentsOf: fileURL),
-           let text = String(data: data, encoding: .utf8),
-           let credential = Credential.parse(text, source: .file) {
-            candidates.append(credential)
-        }
-
-        var sawExpired = false
-        var sawFailure = false
-        for candidate in candidates where candidate.canReadUsage {
-            var attempt = await attemptUsage(candidate, now: now, send: send)
-            if case .expired = attempt, case .keychain(let svc) = candidate.source {
-                invalidateKeychain(svc)
-                if let freshText = readKeychain(svc),
-                   let fresh = Credential.parse(freshText, source: .keychain(svc)),
-                   fresh.canReadUsage,
-                   fresh.accessToken != candidate.accessToken {
-                    attempt = await attemptUsage(fresh, now: now, send: send)
-                }
-            }
-            switch attempt {
-            case .windows(let windows):
-                return FetchedAccountQuota(windows: windows, note: nil)
-            case .expired:
-                sawExpired = true
-            case .failed:
-                sawFailure = true
-            }
-        }
-        if sawExpired { return FetchedAccountQuota(windows: [], note: .expired) }
-        if sawFailure { return FetchedAccountQuota(windows: [], note: .requestFailed) }
-        return FetchedAccountQuota(windows: [], note: .signedOut)
-    }
-
-    private static func attemptUsage(_ credential: Credential, now: Date, send: QuotaHTTPSend) async -> UsageAttempt {
-        if credential.isExpired(at: now) {
-            return .expired
-        }
-        return await readUsage(credential, send: send)
-    }
-
-    private static func readUsage(_ credential: Credential, send: QuotaHTTPSend) async -> UsageAttempt {
+    static func fetch(accessToken: String, send: QuotaHTTPSend) async -> FetchedAccountQuota {
         var request = URLRequest(url: usageURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.httpMethod = "GET"
-        request.setValue("Bearer \(credential.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         guard let response = try? await send(request) else {
-            return .failed
+            return FetchedAccountQuota(windows: [], note: .requestFailed)
         }
-        if response.statusCode == 401 || response.statusCode == 403 { return .expired }
-        guard (200...299).contains(response.statusCode), QuotaJSON.object(response.body) != nil else { return .failed }
-        return .windows(parseUsage(response.body))
+        if response.statusCode == 401 || response.statusCode == 403 {
+            return FetchedAccountQuota(windows: [], note: .expired)
+        }
+        guard (200...299).contains(response.statusCode), QuotaJSON.object(response.body) != nil else {
+            return FetchedAccountQuota(windows: [], note: .requestFailed)
+        }
+        return FetchedAccountQuota(windows: parseUsage(response.body), note: nil)
     }
 
     static func parseUsage(_ data: Data) -> [QuotaWindow] {
@@ -133,49 +64,48 @@ enum ClaudeAccountQuota {
     }
 }
 
-private enum UsageAttempt {
-    case windows([QuotaWindow])
-    case expired
-    case failed
-}
+// MARK: - Sign-in
 
-private struct Credential {
-    var accessToken: String
-    var expiresAt: Double?
-    var scopes: [String]?
-    var source: Source
+extension ClaudeAccountQuota: AccountLimitsClient {
+    static let oauthClientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+    static let authorizeURL = URL(string: "https://claude.ai/oauth/authorize")!
+    static let tokenURL = URL(string: "https://platform.claude.com/v1/oauth/token")!
+    static let profileURL = URL(string: "https://api.anthropic.com/api/oauth/profile")!
+    /// `/api/oauth/usage` needs `user:profile` and nothing else.
+    static let scopes = "user:profile"
 
-    enum Source {
-        case file
-        case keychain(String)
-    }
-
-    var canReadUsage: Bool {
-        guard !accessToken.isEmpty else { return false }
-        guard let scopes, !scopes.isEmpty else { return true }
-        return scopes.contains("user:profile")
-    }
-
-    func isExpired(at now: Date) -> Bool {
-        guard let expiresAt else { return false }
-        return expiresAt <= now.timeIntervalSince1970 * 1000
-    }
-
-    static func parse(_ text: String, source: Source) -> Credential? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let object = QuotaJSON.object(Data(trimmed.utf8))
-            ?? KeychainSecretReader.decodeHex(trimmed).flatMap(QuotaJSON.object)
-        guard let object,
-              let oauth = object["claudeAiOauth"] as? [String: Any],
-              let accessToken = oauth["accessToken"] as? String,
-              !accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return nil }
-        let scopes = (oauth["scopes"] as? [Any])?.compactMap { $0 as? String }
-        return Credential(
-            accessToken: accessToken,
-            expiresAt: QuotaJSON.number(oauth["expiresAt"]),
-            scopes: scopes,
-            source: source
+    static func signIn(open: @escaping @Sendable (URL) -> Void, send: QuotaHTTPSend) async throws -> AccountLogin {
+        let pkce = PKCE()
+        let state = UUID().uuidString
+        let server = try await LoopbackCallbackServer.start(state: state)
+        let code = try await authorizeInBrowser(
+            authorizeURL, clientID: oauthClientID, scopes: scopes, pkce: pkce, state: state, server: server,
+            extraQuery: [URLQueryItem(name: "code", value: "true")], open: open
         )
+        let token = try await OAuthTokenResponse.exchange(OAuthRequest.json(tokenURL, fields: [
+            "grant_type": "authorization_code",
+            "client_id": oauthClientID,
+            "code": code,
+            "state": state,
+            "redirect_uri": server.redirectURI,
+            "code_verifier": pkce.verifier
+        ], userAgent: userAgent), send: send)
+        var profile = URLRequest(url: profileURL, timeoutInterval: 15)
+        profile.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
+        profile.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+        profile.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        let body = (try? await send(profile)).flatMap { QuotaJSON.object($0.body) }
+        let email = (body?["account"] as? [String: Any])?["email"] as? String ?? body?["email"] as? String
+        return token.login(now: Date(), keepingRefreshToken: nil, email: email)
+    }
+
+    /// Claude rotates the refresh token on every renewal; the caller must keep the new one.
+    static func renew(_ refreshToken: String, send: QuotaHTTPSend) async throws -> OAuthTokenResponse {
+        try await OAuthTokenResponse.renewal(OAuthRequest.json(tokenURL, fields: [
+            "grant_type": "refresh_token",
+            "refresh_token": refreshToken,
+            "client_id": oauthClientID,
+            "scope": scopes
+        ], userAgent: userAgent), send: send)
     }
 }

@@ -267,12 +267,8 @@ struct DashboardWindowView: View {
                         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 }
 
-                if snap.source.provider == .claude || snap.source.provider == .antigravity {
-                    AccountQuotaSection(
-                        provider: snap.source.provider,
-                        blocked: store.quotaAccessBlocked,
-                        quota: store.quotaBySourceID[snap.source.id]
-                    )
+                if snap.source.readsAccountLimits {
+                    AccountQuotaSection(store: store, source: snap.source)
                 }
 
                 AccountCardView(

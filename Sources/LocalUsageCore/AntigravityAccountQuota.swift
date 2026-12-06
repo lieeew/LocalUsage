@@ -4,10 +4,6 @@ enum AntigravityAccountQuota {
     /// Antigravity Desktop and CLI consume against the daily Cloud Code endpoint.
     static let loadURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
     static let summaryURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!
-    static let tokenFileName = "antigravity-oauth-token"
-    /// `agy` and Antigravity.app share one login: keychain service `gemini`, account `antigravity`.
-    static let keychainService = "gemini"
-    static let keychainAccount = "antigravity"
     static let loadPayload = Data(
         #"{"metadata":{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}}"#.utf8
     )
@@ -24,51 +20,8 @@ enum AntigravityAccountQuota {
         return "antigravity/2.36.0 (aidev_client; os_type=darwin; arch=\(arch); cl=999999999)"
     }
 
-    static func fetch(
-        directory: URL,
-        now: Date,
-        send: QuotaHTTPSend,
-        readKeychain: @Sendable () -> String? = { nil },
-        invalidateKeychain: @Sendable () -> Void = {}
-    ) async -> FetchedAccountQuota {
-        let fileURL = directory.appendingPathComponent(tokenFileName)
-        if FileManager.default.fileExists(atPath: fileURL.path) {
-            guard let data = try? Data(contentsOf: fileURL),
-                  let token = TokenFile(data: data) else {
-                return FetchedAccountQuota(windows: [], note: .signedOut)
-            }
-            return await fetchWithToken(token, now: now, send: send)
-        }
-
-        guard let stored = readKeychain(),
-              let data = tokenData(from: stored),
-              let token = TokenFile(data: data) else {
-            return FetchedAccountQuota(windows: [], note: .signedOut)
-        }
-
-        let first = await fetchWithToken(token, now: now, send: send)
-        guard first.note == .expired else { return first }
-
-        invalidateKeychain()
-        guard let refreshedStored = readKeychain(),
-              let refreshedData = tokenData(from: refreshedStored),
-              let refreshedToken = TokenFile(data: refreshedData),
-              refreshedToken.accessToken != token.accessToken else {
-            return first
-        }
-        return await fetchWithToken(refreshedToken, now: now, send: send)
-    }
-
-    private static func fetchWithToken(
-        _ token: TokenFile,
-        now: Date,
-        send: QuotaHTTPSend
-    ) async -> FetchedAccountQuota {
-        if let expiry = token.expiry, expiry <= now {
-            return FetchedAccountQuota(windows: [], note: .expired)
-        }
-
-        guard let projectResponse = try? await send(cloudRequest(url: loadURL, token: token.accessToken, body: loadPayload)) else {
+    static func fetch(accessToken: String, send: QuotaHTTPSend) async -> FetchedAccountQuota {
+        guard let projectResponse = try? await send(cloudRequest(url: loadURL, token: accessToken, body: loadPayload)) else {
             return FetchedAccountQuota(windows: [], note: .requestFailed)
         }
         if projectResponse.statusCode == 401 || projectResponse.statusCode == 403 {
@@ -87,7 +40,7 @@ enum AntigravityAccountQuota {
             summaryBody = [:]
         }
         guard let payload = try? JSONSerialization.data(withJSONObject: summaryBody),
-              let summary = try? await send(cloudRequest(url: summaryURL, token: token.accessToken, body: payload))
+              let summary = try? await send(cloudRequest(url: summaryURL, token: accessToken, body: payload))
         else {
             return FetchedAccountQuota(windows: [], note: .requestFailed)
         }
@@ -98,33 +51,6 @@ enum AntigravityAccountQuota {
             return FetchedAccountQuota(windows: [], note: .requestFailed)
         }
         return FetchedAccountQuota(windows: parseSummary(summary.body), note: nil)
-    }
-
-    /// go-keyring stores macOS passwords as `go-keyring-base64:` or the older `go-keyring-encoded:` hex form.
-    static func tokenData(from stored: String) -> Data? {
-        let text = stored.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let encoded = suffix(of: text, after: "go-keyring-base64:") {
-            return base64(encoded)
-        }
-        if let encoded = suffix(of: text, after: "go-keyring-encoded:") {
-            return KeychainSecretReader.decodeHex(encoded)
-        }
-        let data = Data(text.utf8)
-        return data.isEmpty ? nil : data
-    }
-
-    private static func suffix(of text: String, after prefix: String) -> String? {
-        guard text.hasPrefix(prefix) else { return nil }
-        return String(text.dropFirst(prefix.count))
-    }
-
-    private static func base64(_ text: String) -> Data? {
-        var padded = text
-        let remainder = padded.count % 4
-        if remainder != 0 {
-            padded.append(String(repeating: "=", count: 4 - remainder))
-        }
-        return Data(base64Encoded: padded)
     }
 
     static func parseSummary(_ data: Data) -> [QuotaWindow] {
@@ -198,21 +124,100 @@ enum AntigravityAccountQuota {
     }
 }
 
-private struct TokenFile {
-    var accessToken: String
-    var expiry: Date?
+// MARK: - Sign-in
 
-    init?(data: Data) {
-        guard let object = QuotaJSON.object(data),
-              let token = object["token"] as? [String: Any],
-              let accessToken = token["access_token"] as? String,
-              !accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return nil }
-        self.accessToken = accessToken
-        if let expiry = token["expiry"] as? String {
-            self.expiry = DateUtils.parseISOTimestamp(expiry)
-        } else {
-            self.expiry = nil
+extension AntigravityAccountQuota: AccountLimitsClient {
+    /// Google "installed application" OAuth client, injected at build time into `Info.plist`
+    /// (or overridden via environment variables) rather than hardcoded in source.
+    struct OAuthClient: Equatable, Sendable {
+        let id: String
+        let secret: String
+
+        static let idEnvKey = "LOCALUSAGE_AGY_OAUTH_CLIENT_ID"
+        static let secretEnvKey = "LOCALUSAGE_AGY_OAUTH_CLIENT_SECRET"
+        static let idPlistKey = "LocalUsageAntigravityOAuthClientID"
+        static let secretPlistKey = "LocalUsageAntigravityOAuthClientSecret"
+
+        static func resolve(
+            infoDictionary: [String: Any]? = Bundle.main.infoDictionary,
+            environment: [String: String] = ProcessInfo.processInfo.environment
+        ) -> OAuthClient? {
+            let envID = trimmed(environment[idEnvKey])
+            let envSecret = trimmed(environment[secretEnvKey])
+            if envID != nil || envSecret != nil {
+                guard let envID, let envSecret else { return nil }
+                return OAuthClient(id: envID, secret: envSecret)
+            }
+            guard let id = trimmed(infoDictionary?[idPlistKey]),
+                  let secret = trimmed(infoDictionary?[secretPlistKey]) else {
+                return nil
+            }
+            return OAuthClient(id: id, secret: secret)
         }
+
+        private static func trimmed(_ raw: Any?) -> String? {
+            guard let text = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty else { return nil }
+            return text
+        }
+    }
+
+    static let authorizeURL = URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+    static let tokenURL = URL(string: "https://oauth2.googleapis.com/token")!
+    static let userInfoURL = URL(string: "https://www.googleapis.com/oauth2/v1/userinfo?alt=json")!
+    /// Cloud Code quota reads take `cloud-platform`; `userinfo.email` names the account.
+    static let scopes = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email"
+    static let callbackPort: UInt16 = 51121
+
+    static func signIn(open: @escaping @Sendable (URL) -> Void, send: QuotaHTTPSend) async throws -> AccountLogin {
+        try await signIn(client: OAuthClient.resolve(), open: open, send: send)
+    }
+
+    static func signIn(
+        client: OAuthClient?,
+        open: @escaping @Sendable (URL) -> Void,
+        send: QuotaHTTPSend
+    ) async throws -> AccountLogin {
+        guard let client else { throw OAuthLoginError.notConfigured }
+        let pkce = PKCE()
+        let state = UUID().uuidString
+        let server = try await LoopbackCallbackServer.start(state: state, port: callbackPort, path: "/oauth-callback")
+        let code = try await authorizeInBrowser(
+            authorizeURL, clientID: client.id, scopes: scopes, pkce: pkce, state: state, server: server,
+            extraQuery: [URLQueryItem(name: "access_type", value: "offline"), URLQueryItem(name: "prompt", value: "consent")],
+            open: open
+        )
+        let token = try await OAuthTokenResponse.exchange(OAuthRequest.form(tokenURL, fields: [
+            "client_id": client.id,
+            "client_secret": client.secret,
+            "code": code,
+            "grant_type": "authorization_code",
+            "redirect_uri": server.redirectURI,
+            "code_verifier": pkce.verifier
+        ], userAgent: userAgent), send: send)
+        var userInfo = URLRequest(url: userInfoURL, timeoutInterval: 15)
+        userInfo.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
+        userInfo.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        let email = (try? await send(userInfo)).flatMap { QuotaJSON.object($0.body)?["email"] as? String }
+        return token.login(now: Date(), keepingRefreshToken: nil, email: email)
+    }
+
+    /// Google keeps the same refresh token and usually leaves it out of the answer.
+    static func renew(_ refreshToken: String, send: QuotaHTTPSend) async throws -> OAuthTokenResponse {
+        try await renew(refreshToken, client: OAuthClient.resolve(), send: send)
+    }
+
+    static func renew(
+        _ refreshToken: String,
+        client: OAuthClient?,
+        send: QuotaHTTPSend
+    ) async throws -> OAuthTokenResponse {
+        guard let client else { throw LoginRenewalError.failed }
+        return try await OAuthTokenResponse.renewal(OAuthRequest.form(tokenURL, fields: [
+            "client_id": client.id,
+            "client_secret": client.secret,
+            "refresh_token": refreshToken,
+            "grant_type": "refresh_token"
+        ], userAgent: userAgent), send: send)
     }
 }

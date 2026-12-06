@@ -98,6 +98,21 @@ struct SettingsView: View {
 
                         Spacer()
 
+                        if source.readsAccountLimits, !store.quotaAccessBlocked {
+                            AccountLoginControl(store: store, source: source, offersSignOut: true)
+                                .fixedSize()
+                        }
+
+                        if source.provider.hasAccountLimits, source.isEnabled {
+                            Toggle(t.showAccountLimitsToggle, isOn: $source.showsAccountLimits)
+                                .toggleStyle(.checkbox)
+                                .controlSize(.small)
+                                .help(t.showAccountLimitsHelp)
+                                .onChange(of: source.showsAccountLimits) { _, _ in
+                                    store.accountLimitsVisibilityChanged(source)
+                                }
+                        }
+
                         Button {
                             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: DateUtils.expandTilde(source.path))
                         } label: {

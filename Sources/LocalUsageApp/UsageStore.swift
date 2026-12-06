@@ -92,6 +92,8 @@ final class UsageStore {
     var quotaBySourceID: [String: AccountQuota] = [:]
     var quotaAccessBlocked = false
     var showQuotaAccessAlert = false
+    /// Sources whose browser sign-in is open.
+    private(set) var signingInSourceIDs: Set<String> = []
 
     /// Derived data, recomputed only when snapshots, enabled sources or the selected range change,
     /// so view bodies never re-merge or re-summarize on unrelated state changes (hover, scanning flag…).
@@ -123,6 +125,8 @@ final class UsageStore {
     @ObservationIgnored private var quotaRefreshUserInitiated = false
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var noticeDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var signInTasks: [String: Task<Void, Never>] = [:]
+    private let loginStore: AccountLoginStore = KeychainAccountLoginStore()
 
     init() {
         let store = UsageCacheStore()
@@ -270,9 +274,58 @@ final class UsageStore {
         await task.value
     }
 
+    // MARK: - Account sign-in
+
+    /// Opens the provider's sign-in in the browser and keeps the login for `source`'s limits.
+    func signIn(source: TrackedSource) {
+        guard source.readsAccountLimits, signInTasks[source.id] == nil else { return }
+        signingInSourceIDs.insert(source.id)
+        let logins = loginStore
+        signInTasks[source.id] = Task {
+            defer {
+                signingInSourceIDs.remove(source.id)
+                signInTasks[source.id] = nil
+            }
+            do {
+                let login = try await AccountSignIn.run(provider: source.provider) { url in
+                    Task { @MainActor in NSWorkspace.shared.open(url) }
+                }
+                try await Task.detached(priority: .userInitiated) {
+                    try logins.save(login, sourceID: source.id)
+                }.value
+                statusNotice = .signedIn(label: login.email ?? source.displayName)
+                await refreshAll()
+            } catch is CancellationError {
+            } catch OAuthLoginError.cancelled {
+            } catch {
+                statusNotice = .signInFailed(error.localizedDescription)
+            }
+        }
+    }
+
+    func cancelSignIn(sourceID: String) {
+        signInTasks[sourceID]?.cancel()
+    }
+
+    func signOut(source: TrackedSource) {
+        let logins = loginStore
+        quotaBySourceID[source.id] = AccountQuota(sourceID: source.id, windows: [], note: .signedOut)
+        Task {
+            await Task.detached(priority: .userInitiated) { logins.delete(sourceID: source.id) }.value
+            await refreshAll()
+        }
+    }
+
+    /// Hiding a source's limits only stops showing and reading them; its saved sign-in is kept, so
+    /// turning them back on needs no new sign-in.
+    func accountLimitsVisibilityChanged(_ source: TrackedSource) {
+        if !source.showsAccountLimits { cancelSignIn(sourceID: source.id) }
+        saveConfigAndRefresh()
+    }
+
     private func refreshQuotas(userInitiated: Bool) async {
         let sources = config.sources
-        let result = await AccountQuotaLoader.load(sources: sources, retryDeniedKeychain: userInitiated)
+        let result = await AccountQuotaLoader.load(sources: sources)
         let wasBlocked = quotaAccessBlocked
         quotaAccessBlocked = result.blocked
         quotaBySourceID = Dictionary(result.quotas.map { ($0.sourceID, $0) }, uniquingKeysWith: { _, last in last })
@@ -377,6 +430,9 @@ final class UsageStore {
     }
 
     func removeSource(id: String) {
+        cancelSignIn(sourceID: id)
+        let logins = loginStore
+        Task.detached(priority: .utility) { logins.delete(sourceID: id) }
         config.sources.removeAll { $0.id == id }
         if case .source(let sid) = selectedNav, sid == id {
             selectedNav = .overview
