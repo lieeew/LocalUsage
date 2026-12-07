@@ -47,6 +47,9 @@ struct DashboardWindowView: View {
                 NavigationLink(value: DashboardNavItem.dailyReport) {
                     Label(t.sidebarDailyReport, systemImage: "calendar.badge.clock")
                 }
+                NavigationLink(value: DashboardNavItem.calendar) {
+                    Label(t.calendarTitle, systemImage: "calendar")
+                }
             }
 
             sidebarProviderSection(.claude, header: t.sidebarClaudeAccounts)
@@ -118,6 +121,8 @@ struct DashboardWindowView: View {
             }
         case .dailyReport:
             DailyReportView(store: store)
+        case .calendar:
+            UsageCalendarView(store: store)
         case .settings:
             SettingsView(store: store)
         }
