@@ -48,7 +48,7 @@ struct DashboardWindowView: View {
                     Label(t.sidebarDailyReport, systemImage: "calendar.badge.clock")
                 }
                 NavigationLink(value: DashboardNavItem.calendar) {
-                    Label(t.sidebarCalendar, systemImage: "calendar")
+                    Label(t.calendarTitle, systemImage: "calendar")
                 }
             }
 
