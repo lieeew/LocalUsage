@@ -44,6 +44,7 @@ enum CurveDisplayMode: String, CaseIterable, Identifiable {
 enum DashboardNavItem: Hashable, Identifiable {
     case overview
     case dailyReport
+    case calendar
     case source(String)
     case settings
 
@@ -51,6 +52,7 @@ enum DashboardNavItem: Hashable, Identifiable {
         switch self {
         case .overview: return "overview"
         case .dailyReport: return "dailyReport"
+        case .calendar: return "calendar"
         case .source(let sid): return "source:\(sid)"
         case .settings: return "settings"
         }
@@ -98,6 +100,8 @@ final class UsageStore {
     /// Derived data, recomputed only when snapshots, enabled sources or the selected range change,
     /// so view bodies never re-merge or re-summarize on unrelated state changes (hover, scanning flag…).
     private(set) var enabledSnapshots: [SourceUsageSnapshot] = []
+    /// All enabled sources merged per local day (feeds the calendar).
+    private(set) var mergedDaily: [String: DailyUsageRecord] = [:]
     private(set) var overview: UsageSummaryMetrics = UsageAggregator.summarize(dailyByDate: [:])
     private(set) var sidebarOverview: UsageSummaryMetrics = UsageAggregator.summarize(dailyByDate: [:])
     private(set) var multiSeries: [MultiSeriesPoint] = []
@@ -211,6 +215,7 @@ final class UsageStore {
         }
 
         enabledSnapshots = enabled
+        mergedDaily = merged
         overview = UsageAggregator.summarize(dailyByDate: merged, windowDays: days, endingOn: now)
         sidebarOverview = UsageAggregator.summarize(dailyByDate: merged, windowDays: sidebarDays, endingOn: now)
         multiSeries = UsageAggregator.multiSourceSeries(snapshots: enabled, windowDays: days, endingOn: now)

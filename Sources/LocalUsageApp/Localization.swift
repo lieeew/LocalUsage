@@ -519,6 +519,21 @@ struct L10n {
     }
 }
 
+// MARK: - Calendar
+
+extension L10n {
+    var sidebarCalendar: String { t("Calendar", "日历") }
+    var calendarTitle: String { t("Usage Calendar", "用量日历") }
+    var calendarToday: String { t("Today", "今天") }
+    var calendarPreviousMonth: String { t("Previous month", "上个月") }
+    var calendarNextMonth: String { t("Next month", "下个月") }
+    var calendarMonthTotal: String { t("Month total", "本月合计") }
+    var calendarActiveDays: String { t("Active days", "活跃天数") }
+    var calendarPeakDay: String { t("Peak day", "用量最高") }
+    var calendarNoUsage: String { t("No usage on this day.", "这一天没有用量。") }
+    var calendarSelectHint: String { t("Click a day to see its details.", "点击某一天查看当天明细。") }
+}
+
 // MARK: - Daily Report
 
 extension L10n {
