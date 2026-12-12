@@ -24,7 +24,7 @@ struct DashboardWindowView: View {
         .alert(store.l10n.quotaAccessAlertTitle, isPresented: $store.showQuotaAccessAlert) {
             Button(store.l10n.dismissButton, role: .cancel) {}
         } message: {
-            Text(store.l10n.quotaAccessAlertMessage)
+            Text(store.l10n.quotaAccessAlertMessage(for: store.quotaAccessBlockReason ?? .lookupFailed))
         }
     }
 

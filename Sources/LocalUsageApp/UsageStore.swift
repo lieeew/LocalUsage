@@ -92,7 +92,8 @@ final class UsageStore {
     var cacheStats: UsageCacheStore.CacheStats = UsageCacheStore.CacheStats()
     /// Remote 5-hour and weekly limits, keyed by source id. Empty while the IP gate is closed.
     var quotaBySourceID: [String: AccountQuota] = [:]
-    var quotaAccessBlocked = false
+    var quotaAccessBlockReason: QuotaAccessBlockReason?
+    var quotaAccessBlocked: Bool { quotaAccessBlockReason != nil }
     var showQuotaAccessAlert = false
     /// Sources whose browser sign-in is open.
     private(set) var signingInSourceIDs: Set<String> = []
@@ -332,7 +333,7 @@ final class UsageStore {
         let sources = config.sources
         let result = await AccountQuotaLoader.load(sources: sources)
         let wasBlocked = quotaAccessBlocked
-        quotaAccessBlocked = result.blocked
+        quotaAccessBlockReason = result.blockReason
         quotaBySourceID = Dictionary(result.quotas.map { ($0.sourceID, $0) }, uniquingKeysWith: { _, last in last })
         if result.blocked {
             if userInitiated || !wasBlocked {

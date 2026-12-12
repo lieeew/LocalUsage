@@ -107,18 +107,15 @@ struct AccountQuotaTests {
         QuotaHTTPResponse(statusCode: 200, body: Data(body.utf8))
     }
 
-    /// A US IP, plus `usage` for Claude's usage endpoint and a one-bucket summary for AGY.
+    /// A US IP via Cloudflare trace, plus `usage` for Claude's usage endpoint and a one-bucket summary for AGY.
     private func unitedStates(
         _ country: String = "US",
         ip: String = "8.8.8.8",
         usage: @escaping @Sendable (Call) -> QuotaHTTPResponse = { _ in ok(#"{"seven_day":{"utilization":10}}"#) }
     ) -> @Sendable (Call) -> QuotaHTTPResponse {
         { call in
-            if call.url == QuotaRegionGate.addressURL.absoluteString {
-                return Self.ok("\(ip)\n")
-            }
-            if call.url == QuotaRegionGate.locationURL.absoluteString {
-                return Self.ok(#"{"ip":"\#(ip)","country":"\#(country)"}"#)
+            if call.url == QuotaRegionGate.cloudflareTraceURL.absoluteString {
+                return Self.ok("fl=29f1\nh=www.cloudflare.com\nip=\(ip)\nloc=\(country)\n")
             }
             if call.url == ClaudeAccountQuota.usageURL.absoluteString {
                 return usage(call)
@@ -133,7 +130,7 @@ struct AccountQuotaTests {
         }
     }
 
-    @Test("A non-US IP stops the quota requests")
+    @Test("A non-US IP stops the quota requests immediately without falling back")
     func blocksOutsideTheUnitedStates() async {
         let http = HTTPLog(handler: unitedStates("CN", ip: "1.2.3.4"))
         let result = await AccountQuotaLoader.load(
@@ -143,21 +140,28 @@ struct AccountQuotaTests {
             sessions: sessions(MemoryLogins(["claude:default": login("secret")]))
         )
         #expect(result.blocked)
+        #expect(result.blockReason == .nonUS(ip: "1.2.3.4", country: "CN"))
         #expect(result.quotas.isEmpty)
         let calls = await http.recorded()
         #expect(calls.map(\.url) == [
-            QuotaRegionGate.addressURL.absoluteString,
-            QuotaRegionGate.locationURL.absoluteString
+            QuotaRegionGate.cloudflareTraceURL.absoluteString
         ])
         #expect(calls.allSatisfy { $0.authorization == nil })
     }
 
-    @Test("The address and the location lookup have to be the same IP")
-    func blocksMismatchedAddress() async {
+    @Test("Falls back to ipinfo.io when Cloudflare trace fails or returns unknown loc")
+    func fallsBackToIPInfo() async {
         let http = HTTPLog { call in
-            if call.url == QuotaRegionGate.addressURL.absoluteString { return Self.ok("1.1.1.1\n") }
-            if call.url == QuotaRegionGate.locationURL.absoluteString { return Self.ok(#"{"ip":"8.8.8.8","country":"US"}"#) }
-            return Self.ok(#"{"seven_day":{"utilization":1}}"#)
+            if call.url == QuotaRegionGate.cloudflareTraceURL.absoluteString {
+                return Self.ok("ip=8.8.8.8\nloc=XX\n")
+            }
+            if call.url == QuotaRegionGate.ipinfoURL.absoluteString {
+                return Self.ok(#"{"ip":"8.8.8.8","country":"US"}"#)
+            }
+            if call.url == ClaudeAccountQuota.usageURL.absoluteString {
+                return Self.ok(#"{"seven_day":{"utilization":10}}"#)
+            }
+            return QuotaHTTPResponse(statusCode: 599, body: Data())
         }
         let result = await AccountQuotaLoader.load(
             sources: [source("claude:default", .claude)],
@@ -165,8 +169,63 @@ struct AccountQuotaTests {
             send: { await http.send($0) },
             sessions: sessions(MemoryLogins(["claude:default": login("secret")]))
         )
+        #expect(!result.blocked)
+        #expect(result.blockReason == nil)
+        #expect(result.quotas.count == 1)
+        let calls = await http.recorded()
+        #expect(calls.map(\.url) == [
+            QuotaRegionGate.cloudflareTraceURL.absoluteString,
+            QuotaRegionGate.ipinfoURL.absoluteString,
+            ClaudeAccountQuota.usageURL.absoluteString
+        ])
+    }
+
+    @Test("Falls back to api.country.is when Cloudflare and ipinfo fail")
+    func fallsBackToCountryIs() async {
+        let http = HTTPLog { call in
+            if call.url == QuotaRegionGate.cloudflareTraceURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 503, body: Data())
+            }
+            if call.url == QuotaRegionGate.ipinfoURL.absoluteString {
+                return QuotaHTTPResponse(statusCode: 429, body: Data())
+            }
+            if call.url == QuotaRegionGate.countryIsURL.absoluteString {
+                return Self.ok(#"{"ip":"8.8.8.8","country":"US"}"#)
+            }
+            if call.url == ClaudeAccountQuota.usageURL.absoluteString {
+                return Self.ok(#"{"seven_day":{"utilization":10}}"#)
+            }
+            return QuotaHTTPResponse(statusCode: 599, body: Data())
+        }
+        let result = await AccountQuotaLoader.load(
+            sources: [source("claude:default", .claude)],
+            now: now,
+            send: { await http.send($0) },
+            sessions: sessions(MemoryLogins(["claude:default": login("secret")]))
+        )
+        #expect(!result.blocked)
+        #expect(result.quotas.count == 1)
+    }
+
+    @Test("Blocks with lookupFailed when all IP lookup providers fail")
+    func blocksWhenAllProvidersFail() async {
+        let http = HTTPLog { _ in QuotaHTTPResponse(statusCode: 503, body: Data()) }
+        let result = await AccountQuotaLoader.load(
+            sources: [source("claude:default", .claude)],
+            now: now,
+            send: { await http.send($0) },
+            sessions: sessions(MemoryLogins(["claude:default": login("secret")]))
+        )
         #expect(result.blocked)
-        #expect(!(await http.recorded()).contains { $0.url.contains("api.anthropic.com") })
+        #expect(result.blockReason == .lookupFailed)
+        #expect(result.quotas.isEmpty)
+        let calls = await http.recorded()
+        #expect(calls.map(\.url) == [
+            QuotaRegionGate.cloudflareTraceURL.absoluteString,
+            QuotaRegionGate.ipinfoURL.absoluteString,
+            QuotaRegionGate.countryIsURL.absoluteString
+        ])
+        #expect(!calls.contains { $0.url.contains("api.anthropic.com") })
     }
 
     @Test("Each source reads its limits with its own LocalUsage sign-in")

@@ -12,8 +12,8 @@ struct AccountQuotaSection: View {
     private var t: L10n { L10n(language) }
 
     var body: some View {
-        if store.quotaAccessBlocked {
-            framed { noteLabel(t.quotaAccessAlertMessage) }
+        if let reason = store.quotaAccessBlockReason {
+            framed { noteLabel(t.quotaAccessAlertMessage(for: reason)) }
         } else if let quota = store.quotaBySourceID[source.id] {
             framed { quotaBody(quota) }
         }

@@ -251,11 +251,19 @@ struct L10n {
     // MARK: - Account limits
 
     var quotaAccessAlertTitle: String { t("Limits not requested", "限额未请求") }
-    var quotaAccessAlertMessage: String {
-        t(
-            "This IP is not in the United States, so Claude and AGY limits were not requested.",
-            "当前 IP 不在美国，已停止请求 Claude 与 AGY 的限额。"
-        )
+    func quotaAccessAlertMessage(for reason: QuotaAccessBlockReason) -> String {
+        switch reason {
+        case let .nonUS(ip, country):
+            return t(
+                "Current IP (\(ip), \(country)) is not in the United States, so Claude and AGY limits were not requested.",
+                "当前出口 IP（\(ip)，\(country)）不在美国，已停止请求 Claude 与 AGY 的限额。"
+            )
+        case .lookupFailed:
+            return t(
+                "Could not verify whether your IP is in the United States (lookup timed out or failed), so Claude and AGY limits were not requested.",
+                "无法确认当前出口 IP 是否在美国（IP 检测超时或失败），已停止请求 Claude 与 AGY 的限额。"
+            )
+        }
     }
 
     func quotaWindowTitle(_ id: String) -> String {

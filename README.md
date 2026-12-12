@@ -65,7 +65,7 @@ Live **English / 中文** language switching, **Follow System / Light / Dark** a
 - **Read-Only Account Limits (Claude & Antigravity / AGY)**:
   - Displays remaining-percentage bars and live reset countdowns in both Account Detail views and Menu Bar All Sources cards (Claude 5-hour, Weekly, Sonnet/model-scoped weekly; AGY Gemini 5-hour, Gemini weekly, Argon weekly).
   - Strictly read-only credential access via `/usr/bin/security` and local token files — never refreshes or rotates OAuth tokens and never writes back to macOS Keychain or `.credentials.json`.
-  - Protected by a built-in US-IP region gate (`ipinfo.io`): skips quota requests automatically with a clear notice when the public IP is outside the United States.
+  - Protected by a built-in US-IP region gate (`cloudflare.com/cdn-cgi/trace`, with fallback to `ipinfo.io` and `api.country.is`): skips quota requests automatically with a clear notice when the public IP is outside the United States or cannot be verified.
 - **Daily Usage Report & Scheduled Notification**:
   - Interactive tear-off calendar cover (drag, trackpad swipe, scroll wheel, or click) revealing a receipt-style daily summary (today vs. yesterday deltas, favorite model & tool, 7-day trend, active streak, cache hit rate, output/input ratio).
   - Optional local macOS notification at a configurable daily delivery time (default 18:00), delivered once per day with wake/launch catch-up; clicking opens and replays today's tear-off page.

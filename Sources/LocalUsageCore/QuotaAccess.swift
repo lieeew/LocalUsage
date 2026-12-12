@@ -38,12 +38,19 @@ public struct AccountQuota: Equatable, Sendable, Identifiable {
     }
 }
 
+public enum QuotaAccessBlockReason: Equatable, Sendable {
+    case nonUS(ip: String, country: String)
+    case lookupFailed
+}
+
 public struct AccountQuotaResult: Equatable, Sendable {
-    public var blocked: Bool
+    public var blockReason: QuotaAccessBlockReason?
     public var quotas: [AccountQuota]
 
-    public init(blocked: Bool, quotas: [AccountQuota]) {
-        self.blocked = blocked
+    public var blocked: Bool { blockReason != nil }
+
+    public init(blockReason: QuotaAccessBlockReason? = nil, quotas: [AccountQuota]) {
+        self.blockReason = blockReason
         self.quotas = quotas
     }
 }
@@ -79,10 +86,10 @@ public enum AccountQuotaLoader {
             source.readsAccountLimits ? source.provider.accountLimitsClient.map { (source, $0) } : nil
         }
         guard !targets.isEmpty else {
-            return AccountQuotaResult(blocked: false, quotas: [])
+            return AccountQuotaResult(quotas: [])
         }
-        guard await QuotaRegionGate.allowsUnitedStates(send: send) else {
-            return AccountQuotaResult(blocked: true, quotas: [])
+        if let blockReason = await QuotaRegionGate.checkUnitedStates(send: send) {
+            return AccountQuotaResult(blockReason: blockReason, quotas: [])
         }
 
         let quotas = await withTaskGroup(of: AccountQuota.self) { group in
@@ -99,7 +106,7 @@ public enum AccountQuotaLoader {
             }
             return collected
         }
-        return AccountQuotaResult(blocked: false, quotas: quotas)
+        return AccountQuotaResult(quotas: quotas)
     }
 }
 
@@ -112,53 +119,116 @@ enum QuotaHTTP {
 }
 
 /// Confirms the current public IP is in the United States before any quota request.
-/// `https://ipinfo.io/ip` is the address; `https://ipinfo.io/json` is the location of that same address.
+/// Queries single-request endpoints that return both IP and country in one round trip,
+/// falling back across providers on network/rate-limit errors while failing closed on any
+/// confirmed non-US country or total lookup failure.
 enum QuotaRegionGate {
-    static let addressURL = URL(string: "https://ipinfo.io/ip")!
-    static let locationURL = URL(string: "https://ipinfo.io/json")!
+    static let cloudflareTraceURL = URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!
+    static let ipinfoURL = URL(string: "https://ipinfo.io/json")!
+    static let countryIsURL = URL(string: "https://api.country.is/")!
+    static let requestTimeout: TimeInterval = 8
     /// A generic client name, so the IP lookup doesn't announce LocalUsage.
     static let userAgent = "curl/8.7.1"
 
-    static func allowsUnitedStates(send: QuotaHTTPSend) async -> Bool {
-        guard let address = await plaintext(addressURL, send: send).map(normalizeIP),
-              let address,
-              let location = await json(locationURL, send: send),
-              let country = location["country"] as? String
-        else {
-            return false
+    private struct Provider: Sendable {
+        enum Format: Sendable {
+            case cloudflareTrace
+            case json
+
+            var accept: String {
+                switch self {
+                case .cloudflareTrace: return "text/plain"
+                case .json: return "application/json"
+                }
+            }
+
+            func parse(_ data: Data) -> (ip: String, country: String)? {
+                switch self {
+                case .cloudflareTrace: return QuotaRegionGate.parseCloudflareTrace(data)
+                case .json: return QuotaRegionGate.parseJSONLocation(data)
+                }
+            }
         }
-        if let reported = location["ip"] as? String {
-            guard normalizeIP(reported) == address else { return false }
-        }
-        return country.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "US"
+
+        let url: URL
+        let format: Format
     }
 
-    private static func plaintext(_ url: URL, send: QuotaHTTPSend) async -> String? {
-        guard let response = try? await send(request(url, accept: "text/plain")),
-              (200...299).contains(response.statusCode)
-        else {
-            return nil
-        }
-        let text = String(decoding: response.body, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
-    }
+    private static let providers: [Provider] = [
+        Provider(url: cloudflareTraceURL, format: .cloudflareTrace),
+        Provider(url: ipinfoURL, format: .json),
+        Provider(url: countryIsURL, format: .json)
+    ]
 
-    private static func json(_ url: URL, send: QuotaHTTPSend) async -> [String: Any]? {
-        guard let response = try? await send(request(url, accept: "application/json")),
-              (200...299).contains(response.statusCode)
-        else {
-            return nil
+    /// Returns `nil` when the current exit IP is confirmed to be in the United States,
+    /// or the specific `QuotaAccessBlockReason` otherwise.
+    static func checkUnitedStates(send: QuotaHTTPSend) async -> QuotaAccessBlockReason? {
+        for provider in providers {
+            guard let response = try? await send(request(provider.url, accept: provider.format.accept)),
+                  (200...299).contains(response.statusCode),
+                  let resolved = provider.format.parse(response.body)
+            else {
+                continue
+            }
+            if resolved.country == "US" {
+                return nil
+            }
+            return .nonUS(ip: resolved.ip, country: resolved.country)
         }
-        return QuotaJSON.object(response.body)
+        return .lookupFailed
     }
 
     private static func request(_ url: URL, accept: String) -> URLRequest {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: requestTimeout)
         request.httpMethod = "GET"
         request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         return request
+    }
+
+    private static func parseCloudflareTrace(_ data: Data) -> (ip: String, country: String)? {
+        let text = String(decoding: data, as: UTF8.self)
+        var rawIP: String?
+        var rawCountry: String?
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let sep = line.firstIndex(of: "=") else { continue }
+            let key = line[..<sep]
+            let value = String(line[line.index(after: sep)...])
+            if key == "ip" {
+                rawIP = value
+            } else if key == "loc" {
+                rawCountry = value
+            }
+        }
+        guard let rawIP, let ip = normalizeIP(rawIP),
+              let rawCountry, let country = normalizeCountry(rawCountry)
+        else {
+            return nil
+        }
+        return (ip, country)
+    }
+
+    private static func parseJSONLocation(_ data: Data) -> (ip: String, country: String)? {
+        guard let object = QuotaJSON.object(data),
+              let rawIP = object["ip"] as? String,
+              let ip = normalizeIP(rawIP),
+              let rawCountry = object["country"] as? String,
+              let country = normalizeCountry(rawCountry)
+        else {
+            return nil
+        }
+        return (ip, country)
+    }
+
+    static func normalizeCountry(_ raw: String) -> String? {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard code.count == 2,
+              code.allSatisfy({ $0.isASCII && $0.isLetter }),
+              code != "XX"
+        else {
+            return nil
+        }
+        return code
     }
 
     static func normalizeIP(_ raw: String) -> String? {
