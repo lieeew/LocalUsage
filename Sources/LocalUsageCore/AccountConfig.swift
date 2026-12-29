@@ -67,39 +67,35 @@ public enum AccountConfigManager {
             }
         }
 
-        // 1. Claude directories: ~/.claude, ~/.claude-*, ~/.config/claude
-        let defaultClaude = homeDirectory.appendingPathComponent(".claude")
-        if hasProjectsDir(defaultClaude, fm: fm) {
-            appendUnique(TrackedSource(
-                id: "claude:default",
-                provider: .claude,
-                displayName: "Claude (Default)",
-                path: defaultClaude.path,
-                isEnabled: true,
-                isAutoDiscovered: true
-            ))
-        }
-
-        if let homeEntries = try? fm.contentsOfDirectory(at: homeDirectory, includingPropertiesForKeys: [.isDirectoryKey], options: []) {
-            let extraClaudeDirs = homeEntries
-                .filter { $0.lastPathComponent.hasPrefix(".claude-") }
-                .sorted { $0.lastPathComponent < $1.lastPathComponent }
-            for dir in extraClaudeDirs where hasProjectsDir(dir, fm: fm) {
-                let rawSuffix = String(dir.lastPathComponent.dropFirst(".claude-".count))
-                let pretty = prettifyLabel(rawSuffix)
+        /// `~/<base>` plus every `~/<base>-*` account directory that contains `logFolder`.
+        func appendHomeAccounts(provider: ProviderKind, base: String, logFolder: String) {
+            func append(_ dir: URL, idSuffix: String, label: String) {
+                guard hasSubdirectory(logFolder, in: dir, fm: fm) else { return }
                 appendUnique(TrackedSource(
-                    id: "claude:\(rawSuffix.lowercased())",
-                    provider: .claude,
-                    displayName: "Claude (\(pretty))",
+                    id: "\(provider.rawValue):\(idSuffix)",
+                    provider: provider,
+                    displayName: "\(provider.shortName) (\(label))",
                     path: dir.path,
                     isEnabled: true,
                     isAutoDiscovered: true
                 ))
             }
+
+            append(homeDirectory.appendingPathComponent(base), idSuffix: "default", label: "Default")
+            let prefix = "\(base)-"
+            let entries = (try? fm.contentsOfDirectory(at: homeDirectory, includingPropertiesForKeys: nil)) ?? []
+            for dir in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
+            where dir.lastPathComponent.hasPrefix(prefix) {
+                let suffix = String(dir.lastPathComponent.dropFirst(prefix.count))
+                append(dir, idSuffix: suffix.lowercased(), label: prettifyLabel(suffix))
+            }
         }
 
+        // 1. Claude directories: ~/.claude, ~/.claude-*, ~/.config/claude
+        appendHomeAccounts(provider: .claude, base: ".claude", logFolder: "projects")
+
         let xdgClaude = homeDirectory.appendingPathComponent(".config/claude")
-        if hasProjectsDir(xdgClaude, fm: fm) {
+        if hasSubdirectory("projects", in: xdgClaude, fm: fm) {
             appendUnique(TrackedSource(
                 id: "claude:xdg",
                 provider: .claude,
@@ -110,7 +106,10 @@ public enum AccountConfigManager {
             ))
         }
 
-        // 2. Antigravity / AGY directories under ~/.gemini/antigravity*
+        // 2. OpenAI Codex directories: ~/.codex, ~/.codex-*
+        appendHomeAccounts(provider: .codex, base: ".codex", logFolder: "sessions")
+
+        // 3. Antigravity / AGY directories under ~/.gemini/antigravity*
         let geminiDir = homeDirectory.appendingPathComponent(".gemini")
         if let geminiEntries = try? fm.contentsOfDirectory(at: geminiDir, includingPropertiesForKeys: [.isDirectoryKey], options: []) {
             let agyDirs = geminiEntries
@@ -140,7 +139,7 @@ public enum AccountConfigManager {
             }
         }
 
-        // 3. Cursor standard local directory
+        // 4. Cursor standard local directory
         let cursorDir = homeDirectory.appendingPathComponent(".cursor")
         let cursorStateDB = homeDirectory.appendingPathComponent("Library/Application Support/Cursor/User/globalStorage/state.vscdb")
         if fm.fileExists(atPath: cursorDir.path) || fm.fileExists(atPath: cursorStateDB.path) {
@@ -157,9 +156,9 @@ public enum AccountConfigManager {
         return sources
     }
 
-    private static func hasProjectsDir(_ dir: URL, fm: FileManager) -> Bool {
+    private static func hasSubdirectory(_ name: String, in dir: URL, fm: FileManager) -> Bool {
         var isDir: ObjCBool = false
-        return fm.fileExists(atPath: dir.appendingPathComponent("projects").path, isDirectory: &isDir) && isDir.boolValue
+        return fm.fileExists(atPath: dir.appendingPathComponent(name).path, isDirectory: &isDir) && isDir.boolValue
     }
 
     private static func hasAtLeastOneDB(_ dir: URL, fm: FileManager) -> Bool {

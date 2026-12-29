@@ -1,6 +1,6 @@
 import Foundation
 
-public struct QuotaWindow: Equatable, Sendable, Identifiable {
+public struct QuotaWindow: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     /// Share of the window already used, from 0 to 1.
     public var usedFraction: Double
@@ -10,6 +10,23 @@ public struct QuotaWindow: Equatable, Sendable, Identifiable {
         self.id = id
         self.usedFraction = usedFraction
         self.resetsAt = resetsAt
+    }
+
+    static let rollingIDPrefix = "rolling:"
+
+    /// The id of a window known only by its length.
+    static func id(minutes: Int) -> String {
+        let hours = max(1, Int((Double(minutes) / 60).rounded()))
+        switch hours {
+        case 5: return "five_hour"
+        case 7 * 24: return "seven_day"
+        default: return "\(rollingIDPrefix)\(hours)"
+        }
+    }
+
+    /// The length in hours of a window that has no name of its own.
+    public var rollingHours: Int? {
+        id.hasPrefix(Self.rollingIDPrefix) ? Int(id.dropFirst(Self.rollingIDPrefix.count)) : nil
     }
 }
 

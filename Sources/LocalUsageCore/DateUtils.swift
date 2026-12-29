@@ -121,6 +121,10 @@ public enum DateUtils {
         return f
     }()
 
+    static func elapsedMs(since start: Date) -> Int {
+        Int(Date().timeIntervalSince(start) * 1000.0)
+    }
+
     public static func expandTilde(_ path: String) -> String {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return trimmed }

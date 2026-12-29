@@ -1,7 +1,7 @@
 import SwiftUI
 import LocalUsageCore
 
-/// Pure-vector brand icons for Claude, Antigravity (AGY), and Cursor.
+/// Pure-vector brand icons for Claude, OpenAI Codex, Antigravity (AGY), and Cursor.
 /// All marks share a normalized 100×100 coordinate grid (~80% optical height) so they
 /// align uniformly across the sidebar, cards, settings, and menu bar popover.
 struct ProviderIconView: View {
@@ -26,6 +26,9 @@ struct ProviderIconView: View {
         case .claude:
             ClaudeMarkShape()
                 .fill(Color(red: 0.851, green: 0.467, blue: 0.341)) // Anthropic #D97757
+        case .codex:
+            OpenAIMarkShape()
+                .fill(BrandPalette.textPrimary, style: FillStyle(eoFill: true))
         case .antigravity:
             antigravityIcon
         case .cursor:
@@ -91,7 +94,7 @@ struct ProviderIconView: View {
 
 // MARK: - Normalized 100×100 Coordinate Helper
 
-private struct IconCoordSpace {
+struct IconCoordSpace {
     let originX: CGFloat
     let originY: CGFloat
     let scale: CGFloat

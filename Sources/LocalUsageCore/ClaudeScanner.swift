@@ -69,20 +69,17 @@ public final class ClaudeScanner: @unchecked Sendable {
         let projectsURL = rootURL.appendingPathComponent("projects")
         let since = DateUtils.startOfLocalDay(daysAgo: max(1, daysBack), from: now)
 
-        var files = discoverJSONLFiles(in: projectsURL)
+        let files = JSONLFile.discover(in: projectsURL)
         guard !files.isEmpty else {
             return SourceUsageSnapshot(
                 source: source,
                 accuracy: .exactLocalLog,
                 dailyByDate: [:],
                 scannedAt: Date(),
-                scanDurationMs: elapsedMs(since: started),
+                scanDurationMs: DateUtils.elapsedMs(since: started),
                 warning: FileManager.default.fileExists(atPath: projectsURL.path) ? nil : .missingProjectsDirectory
             )
         }
-
-        // Stable path order for deterministic deduplication.
-        files.sort { $0.url.path < $1.url.path }
 
         var allEntries: [ClaudeEntry] = []
         cacheLock.lock()
@@ -116,7 +113,7 @@ public final class ClaudeScanner: @unchecked Sendable {
             accuracy: .exactLocalLog,
             dailyByDate: daily,
             scannedAt: Date(),
-            scanDurationMs: elapsedMs(since: started),
+            scanDurationMs: DateUtils.elapsedMs(since: started),
             warning: nil
         )
     }
@@ -138,10 +135,9 @@ public final class ClaudeScanner: @unchecked Sendable {
         let projectsExists = FileManager.default.fileExists(atPath: projectsURL.path)
         let warning: SourceWarning? = projectsExists ? nil : .missingProjectsDirectory
 
-        var files = discoverJSONLFiles(in: projectsURL)
-        files.sort { $0.url.path < $1.url.path }
+        let files = JSONLFile.discover(in: projectsURL)
 
-        let existingStamps = store.loadIndexedFiles(sourceId: source.id, provider: "claude")
+        let existingStamps = store.loadIndexedFiles(sourceId: source.id, provider: ProviderKind.claude.rawValue)
         let seenDiskPaths = Set(files.map { $0.url.path })
 
         var missingPaths: [String] = []
@@ -155,13 +151,13 @@ public final class ClaudeScanner: @unchecked Sendable {
                 accuracy: .exactLocalLog,
                 dailyByDate: [:],
                 scannedAt: Date(),
-                scanDurationMs: elapsedMs(since: started),
+                scanDurationMs: DateUtils.elapsedMs(since: started),
                 warning: warning
             )
         }
 
-        var fullReplacements: [UsageCacheStore.ClaudeFileReplacement] = []
-        var tailAppends: [UsageCacheStore.ClaudeFileTailAppend] = []
+        var fullReplacements: [UsageCacheStore.LogFileReplacement] = []
+        var tailAppends: [UsageCacheStore.LogFileTailAppend] = []
 
         for file in files {
             if file.mtime < since {
@@ -190,7 +186,7 @@ public final class ClaudeScanner: @unchecked Sendable {
                    currentSize: file.size
                ) {
                 let compactNew = deduplicateIntraFile(tailResult.entries).map(toCachedEntry)
-                tailAppends.append(UsageCacheStore.ClaudeFileTailAppend(
+                tailAppends.append(UsageCacheStore.LogFileTailAppend(
                     fileId: cached.id,
                     filePath: path,
                     fileSize: file.size,
@@ -203,7 +199,7 @@ public final class ClaudeScanner: @unchecked Sendable {
             } else {
                 let parsed = parseFileWithTailMeta(at: file.url)
                 let compact = deduplicateIntraFile(parsed.entries).map(toCachedEntry)
-                fullReplacements.append(UsageCacheStore.ClaudeFileReplacement(
+                fullReplacements.append(UsageCacheStore.LogFileReplacement(
                     filePath: path,
                     fileSize: file.size,
                     mtimeUs: mtimeUs,
@@ -217,8 +213,9 @@ public final class ClaudeScanner: @unchecked Sendable {
 
         let hasDataChanges = !fullReplacements.isEmpty || !tailAppends.isEmpty
         if hasDataChanges || !missingPaths.isEmpty {
-            store.upsertClaudeUpdates(
+            store.upsertLogUpdates(
                 sourceId: source.id,
+                provider: .claude,
                 fullReplacements: fullReplacements,
                 tailAppends: tailAppends,
                 missingPaths: missingPaths
@@ -237,13 +234,13 @@ public final class ClaudeScanner: @unchecked Sendable {
            cachedSnap.warning == warning {
             cachedSnap.source = source
             cachedSnap.scannedAt = Date()
-            cachedSnap.scanDurationMs = elapsedMs(since: started)
+            cachedSnap.scanDurationMs = DateUtils.elapsedMs(since: started)
             return cachedSnap
         }
 
         // Query a 1-day buffer before `since` so cross-file deduplication at the window boundary stays exact.
         let querySinceMs = UsageCacheStore.timestampMs(from: since) - 86_400_000
-        let storedEntries = store.loadClaudeEntries(sourceId: source.id, sinceMs: querySinceMs).map(fromCachedEntry)
+        let storedEntries = store.loadLogEntries(sourceId: source.id, sinceMs: querySinceMs).map(fromCachedEntry)
         let deduped = deduplicate(storedEntries)
         let daily = aggregate(entries: deduped, since: since, pricing: pricing)
 
@@ -252,7 +249,7 @@ public final class ClaudeScanner: @unchecked Sendable {
             accuracy: .exactLocalLog,
             dailyByDate: daily,
             scannedAt: Date(),
-            scanDurationMs: elapsedMs(since: started),
+            scanDurationMs: DateUtils.elapsedMs(since: started),
             warning: warning
         )
         store.saveSnapshot(
@@ -272,36 +269,6 @@ public final class ClaudeScanner: @unchecked Sendable {
             return url.deletingLastPathComponent()
         }
         return url
-    }
-
-    private struct DiscoveredFile {
-        let url: URL
-        let size: UInt64
-        let mtime: Date
-    }
-
-    private func discoverJSONLFiles(in dir: URL) -> [DiscoveredFile] {
-        let fm = FileManager.default
-        guard let enumerator = fm.enumerator(
-            at: dir,
-            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return []
-        }
-
-        var result: [DiscoveredFile] = []
-        for case let fileURL as URL in enumerator {
-            guard fileURL.pathExtension == "jsonl" else { continue }
-            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
-                  values.isRegularFile == true else { continue }
-            result.append(DiscoveredFile(
-                url: fileURL,
-                size: UInt64(values.fileSize ?? 0),
-                mtime: values.contentModificationDate ?? .distantPast
-            ))
-        }
-        return result
     }
 
     private static let usageMarker = Data("\"usage\":{".utf8)
@@ -600,8 +567,8 @@ public final class ClaudeScanner: @unchecked Sendable {
         return out
     }
 
-    private func toCachedEntry(_ entry: ClaudeEntry) -> UsageCacheStore.CachedClaudeEntry {
-        UsageCacheStore.CachedClaudeEntry(
+    private func toCachedEntry(_ entry: ClaudeEntry) -> UsageCacheStore.CachedLogEntry {
+        UsageCacheStore.CachedLogEntry(
             timestampMs: UsageCacheStore.timestampMs(from: entry.timestamp),
             tokens: entry.tokens,
             messageId: entry.messageId,
@@ -613,7 +580,7 @@ public final class ClaudeScanner: @unchecked Sendable {
         )
     }
 
-    private func fromCachedEntry(_ entry: UsageCacheStore.CachedClaudeEntry) -> ClaudeEntry {
+    private func fromCachedEntry(_ entry: UsageCacheStore.CachedLogEntry) -> ClaudeEntry {
         ClaudeEntry(
             timestamp: Date(timeIntervalSince1970: TimeInterval(entry.timestampMs) / 1000.0),
             tokens: entry.tokens,
@@ -668,9 +635,5 @@ public final class ClaudeScanner: @unchecked Sendable {
         }
 
         return byDate
-    }
-
-    private func elapsedMs(since start: Date) -> Int {
-        Int(Date().timeIntervalSince(start) * 1000.0)
     }
 }

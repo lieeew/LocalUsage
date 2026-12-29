@@ -64,7 +64,7 @@ public final class AntigravityScanner: @unchecked Sendable {
                 accuracy: .exactLocalLog,
                 dailyByDate: [:],
                 scannedAt: Date(),
-                scanDurationMs: elapsedMs(since: started),
+                scanDurationMs: DateUtils.elapsedMs(since: started),
                 warning: FileManager.default.fileExists(atPath: convDir.path) ? nil : .missingConversationsDirectory
             )
         }
@@ -112,7 +112,7 @@ public final class AntigravityScanner: @unchecked Sendable {
             accuracy: .exactLocalLog,
             dailyByDate: daily,
             scannedAt: Date(),
-            scanDurationMs: elapsedMs(since: started),
+            scanDurationMs: DateUtils.elapsedMs(since: started),
             warning: nil
         )
     }
@@ -148,7 +148,7 @@ public final class AntigravityScanner: @unchecked Sendable {
                 accuracy: .exactLocalLog,
                 dailyByDate: [:],
                 scannedAt: Date(),
-                scanDurationMs: elapsedMs(since: started),
+                scanDurationMs: DateUtils.elapsedMs(since: started),
                 warning: warning
             )
         }
@@ -215,7 +215,7 @@ public final class AntigravityScanner: @unchecked Sendable {
            cachedSnap.warning == warning {
             cachedSnap.source = source
             cachedSnap.scannedAt = Date()
-            cachedSnap.scanDurationMs = elapsedMs(since: started)
+            cachedSnap.scanDurationMs = DateUtils.elapsedMs(since: started)
             return cachedSnap
         }
 
@@ -236,7 +236,7 @@ public final class AntigravityScanner: @unchecked Sendable {
             accuracy: .exactLocalLog,
             dailyByDate: daily,
             scannedAt: Date(),
-            scanDurationMs: elapsedMs(since: started),
+            scanDurationMs: DateUtils.elapsedMs(since: started),
             warning: warning
         )
         store.saveSnapshot(
@@ -473,9 +473,5 @@ public final class AntigravityScanner: @unchecked Sendable {
                 .record(model: event.model, tokens: tokens, cost: cost)
         }
         return byDate
-    }
-
-    private func elapsedMs(since start: Date) -> Int {
-        Int(Date().timeIntervalSince(start) * 1000.0)
     }
 }

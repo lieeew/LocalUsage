@@ -31,7 +31,7 @@ public final class UsageCacheStore: @unchecked Sendable {
         public let isMissing: Bool
     }
 
-    public struct CachedClaudeEntry: Sendable {
+    public struct CachedLogEntry: Sendable {
         public let timestampMs: Int64
         public let tokens: TokenUsage
         public let messageId: String?
@@ -62,14 +62,14 @@ public final class UsageCacheStore: @unchecked Sendable {
         }
     }
 
-    public struct ClaudeFileReplacement: Sendable {
+    public struct LogFileReplacement: Sendable {
         public let filePath: String
         public let fileSize: UInt64
         public let mtimeUs: Int64
         public let inode: UInt64
         public let parsedOffset: UInt64
         public let tailHash: UInt64
-        public let entries: [CachedClaudeEntry]
+        public let entries: [CachedLogEntry]
 
         public init(
             filePath: String,
@@ -78,7 +78,7 @@ public final class UsageCacheStore: @unchecked Sendable {
             inode: UInt64,
             parsedOffset: UInt64,
             tailHash: UInt64,
-            entries: [CachedClaudeEntry]
+            entries: [CachedLogEntry]
         ) {
             self.filePath = filePath
             self.fileSize = fileSize
@@ -90,7 +90,7 @@ public final class UsageCacheStore: @unchecked Sendable {
         }
     }
 
-    public struct ClaudeFileTailAppend: Sendable {
+    public struct LogFileTailAppend: Sendable {
         public let fileId: Int64
         public let filePath: String
         public let fileSize: UInt64
@@ -98,7 +98,7 @@ public final class UsageCacheStore: @unchecked Sendable {
         public let inode: UInt64
         public let parsedOffset: UInt64
         public let tailHash: UInt64
-        public let newEntries: [CachedClaudeEntry]
+        public let newEntries: [CachedLogEntry]
 
         public init(
             fileId: Int64,
@@ -108,7 +108,7 @@ public final class UsageCacheStore: @unchecked Sendable {
             inode: UInt64,
             parsedOffset: UInt64,
             tailHash: UInt64,
-            newEntries: [CachedClaudeEntry]
+            newEntries: [CachedLogEntry]
         ) {
             self.fileId = fileId
             self.filePath = filePath
@@ -531,12 +531,16 @@ public final class UsageCacheStore: @unchecked Sendable {
         return sqlite3_step(stmt) == SQLITE_ROW
     }
 
-    // MARK: - Claude Persistence
+    // MARK: - JSONL Log Persistence (Claude & Codex)
 
-    public func upsertClaudeUpdates(
+    // Both providers share `claude_entries`: it keeps its original name because changing the schema
+    // version rebuilds the database and would drop usage archived from deleted logs.
+
+    public func upsertLogUpdates(
         sourceId: String,
-        fullReplacements: [ClaudeFileReplacement],
-        tailAppends: [ClaudeFileTailAppend],
+        provider: ProviderKind,
+        fullReplacements: [LogFileReplacement],
+        tailAppends: [LogFileTailAppend],
         missingPaths: [String]
     ) {
         guard !fullReplacements.isEmpty || !tailAppends.isEmpty || !missingPaths.isEmpty else { return }
@@ -566,7 +570,7 @@ public final class UsageCacheStore: @unchecked Sendable {
             let upsertSQL = """
             INSERT INTO indexed_files
                 (source_id, provider, file_path, file_size, mtime_us, wal_size, wal_mtime_us, inode, parsed_offset, tail_hash, last_seen_us, is_missing)
-            VALUES (?1, 'claude', ?2, ?3, ?4, 0, 0, ?5, ?6, ?7, ?8, 0)
+            VALUES (?1, ?9, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7, ?8, 0)
             ON CONFLICT(source_id, file_path) DO UPDATE SET
                 file_size = excluded.file_size,
                 mtime_us = excluded.mtime_us,
@@ -600,7 +604,7 @@ public final class UsageCacheStore: @unchecked Sendable {
                   let updateTailStmt, let insertEntryStmt, let markMissingStmt
             else { return }
 
-            func insertEntries(_ entries: [CachedClaudeEntry], fileId: Int64) {
+            func insertEntries(_ entries: [CachedLogEntry], fileId: Int64) {
                 for entry in entries {
                     sqlite3_reset(insertEntryStmt)
                     sqlite3_bind_int64(insertEntryStmt, 1, fileId)
@@ -636,6 +640,7 @@ public final class UsageCacheStore: @unchecked Sendable {
                 sqlite3_bind_int64(upsertFileStmt, 6, Int64(bitPattern: rep.parsedOffset))
                 sqlite3_bind_int64(upsertFileStmt, 7, Int64(bitPattern: rep.tailHash))
                 sqlite3_bind_int64(upsertFileStmt, 8, nowUs)
+                bindText(upsertFileStmt, 9, provider.rawValue)
                 _ = sqlite3_step(upsertFileStmt)
 
                 sqlite3_reset(selectIdStmt)
@@ -674,7 +679,7 @@ public final class UsageCacheStore: @unchecked Sendable {
         }
     }
 
-    public func loadClaudeEntries(sourceId: String, sinceMs: Int64) -> [CachedClaudeEntry] {
+    public func loadLogEntries(sourceId: String, sinceMs: Int64) -> [CachedLogEntry] {
         lock.lock()
         defer { lock.unlock() }
         guard let db else { return [] }
@@ -696,7 +701,7 @@ public final class UsageCacheStore: @unchecked Sendable {
         bindText(stmt, 1, sourceId)
         sqlite3_bind_int64(stmt, 2, sinceMs)
 
-        var entries: [CachedClaudeEntry] = []
+        var entries: [CachedLogEntry] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             let tsMs = sqlite3_column_int64(stmt, 0)
             let model = columnText(stmt, 1)
@@ -714,7 +719,7 @@ public final class UsageCacheStore: @unchecked Sendable {
             let hasSpeed = sqlite3_column_int(stmt, 11) != 0
             let costUSD: Double? = sqlite3_column_type(stmt, 12) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, 12)
 
-            entries.append(CachedClaudeEntry(
+            entries.append(CachedLogEntry(
                 timestampMs: tsMs,
                 tokens: tokens,
                 messageId: msgId,

@@ -13,6 +13,15 @@ extension ClaudeScanner: UsageScanning {
     }
 }
 
+extension CodexScanner: UsageScanning {
+    public func scanUsage(source: TrackedSource, daysBack: Int, pricing: PricingCatalog) -> SourceUsageSnapshot {
+        scan(source: source, daysBack: daysBack, pricing: pricing)
+    }
+
+    /// Everything is cached in the `UsageCacheStore`.
+    public func clearMemoryCache() {}
+}
+
 extension AntigravityScanner: UsageScanning {
     public func scanUsage(source: TrackedSource, daysBack: Int, pricing: PricingCatalog) -> SourceUsageSnapshot {
         scan(source: source, daysBack: daysBack, pricing: pricing)
@@ -32,6 +41,7 @@ public enum ScannerRegistry {
     public static func makeDefault(cacheStore: UsageCacheStore) -> [ProviderKind: any UsageScanning] {
         [
             .claude: ClaudeScanner(cacheStore: cacheStore),
+            .codex: CodexScanner(cacheStore: cacheStore),
             .antigravity: AntigravityScanner(cacheStore: cacheStore),
             .cursor: CursorLocalScanner(cacheStore: cacheStore)
         ]

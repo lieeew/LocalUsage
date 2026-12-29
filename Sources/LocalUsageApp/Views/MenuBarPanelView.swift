@@ -287,6 +287,9 @@ struct MenuBarPanelView: View {
                 if snap.source.readsAccountLimits {
                     AccountQuotaSection(store: store, source: snap.source, embedded: true)
                 }
+                if let limits = snap.recordedLimits {
+                    RecordedLimitsSection(limits: limits, provider: snap.source.provider, embedded: true)
+                }
                 if let warning = snap.warning {
                     Label(warning.message(language: store.language), systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 11))

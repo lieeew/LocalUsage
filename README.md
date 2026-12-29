@@ -8,7 +8,7 @@
   <img src="docs/assets/hero-banner.jpg" alt="LocalUsage — Offline-First Native macOS AI Usage Tracker" width="100%" />
 </p>
 
-A lightweight, **offline-first** native macOS SwiftUI desktop app for tracking local AI usage across **Claude (multi-account)**, **Antigravity / AGY (multi-directory / multi-account)**, and **Cursor** — inspired by [OpenUsage](https://github.com/robinebers/openusage).
+A lightweight, **offline-first** native macOS SwiftUI desktop app for tracking local AI usage across **Claude (multi-account)**, **OpenAI Codex (multi-directory)**, **Antigravity / AGY (multi-directory / multi-account)**, and **Cursor** — inspired by [OpenUsage](https://github.com/robinebers/openusage).
 
 All usage analytics run locally from read-only files — with optional read-only Claude & AGY 5-hour / weekly limit display (zero OAuth token refresh or Keychain writes), a tear-off Daily Report, a lightweight menu bar panel, and zero Electron/WebView overhead.
 
@@ -76,6 +76,10 @@ Live **English / 中文** language switching, **Follow System / Light / Dark** a
 - **Claude (Multi-Account)**:
   - Auto-discovers `~/.claude`, `~/.claude-*` (e.g. `~/.claude-work`), and `~/.config/claude`.
   - Exact token breakdown (`input`, `output`, `cache_read`, `cache_write 5m/1h`), streaming chunk deduplication, `advisor_message` attribution, per-account isolation, and read-only 5-hour / weekly limit tracking.
+- **OpenAI Codex (Multi-Directory)**:
+  - Auto-discovers `~/.codex` and `~/.codex-*`, reading the session logs written by the Codex CLI, IDE extension, and desktop app (including archived sessions), with uncached input, cache read/write, and output tokens per model.
+  - Deduplicates by response ID, so archiving or moving a session never counts it twice; supports older logs that only contain `token_count` events; prices Priority (Fast) requests at the fast rate.
+  - Shows 5-hour / weekly limits from the latest record in Codex's own local logs, with the time it was recorded — no sign-in or network request.
 - **Antigravity / AGY (Multi-Directory / Multi-Account)**:
   - Auto-discovers `~/.gemini/antigravity*` directories containing `conversations/*.db` (`antigravity`, `antigravity-cli`, `antigravity-ide`) and lets you add arbitrary custom directories in Settings.
   - WAL-safe read-only SQLite scanning with protobuf decoding for both legacy embedded timestamps and newer `steps.metadata` UUID-linked timestamps, plus read-only Gemini 5-hour / weekly & Argon weekly limit tracking.
@@ -122,6 +126,7 @@ Pushing code changes to `main` automatically runs tests, increments the semantic
 | Provider | Default Local Sources |
 | :--- | :--- |
 | Claude | `~/.claude/projects/**/*.jsonl`, `~/.claude-*/projects/**/*.jsonl`, `~/.config/claude/projects/**/*.jsonl` |
+| OpenAI Codex | `~/.codex/{sessions,archived_sessions}/**/*.jsonl`, `~/.codex-*/{sessions,archived_sessions}/**/*.jsonl` |
 | Antigravity (AGY) | `~/.gemini/antigravity*/conversations/*.db` (plus custom directories in Settings) |
 | Cursor | `~/.cursor/projects/*/agent-transcripts/**/*.jsonl`, `~/.cursor/ai-tracking/ai-code-tracking.db`, `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` (`ItemTable` only) |
 

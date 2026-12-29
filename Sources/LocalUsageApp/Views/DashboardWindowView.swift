@@ -53,6 +53,7 @@ struct DashboardWindowView: View {
             }
 
             sidebarProviderSection(.claude, header: t.sidebarClaudeAccounts)
+            sidebarProviderSection(.codex, header: t.sidebarCodex)
             sidebarProviderSection(.antigravity, header: t.sidebarAntigravity)
             sidebarProviderSection(.cursor, header: t.sidebarCursor)
 
@@ -217,6 +218,7 @@ struct DashboardWindowView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(BrandPalette.overviewTeal)
                 Button(t.addClaudeDir) { store.addCustomSource(provider: .claude) }
+                Button(t.addCodexDir) { store.addCustomSource(provider: .codex) }
                 Button(t.addAGYDir) { store.addCustomSource(provider: .antigravity) }
             }
         }
@@ -274,6 +276,10 @@ struct DashboardWindowView: View {
 
                 if snap.source.readsAccountLimits {
                     AccountQuotaSection(store: store, source: snap.source)
+                }
+
+                if let limits = snap.recordedLimits {
+                    RecordedLimitsSection(limits: limits, provider: snap.source.provider)
                 }
 
                 AccountCardView(

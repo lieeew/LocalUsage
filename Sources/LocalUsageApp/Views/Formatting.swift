@@ -56,12 +56,18 @@ enum UsageFormat {
         if sec < 60 { return language == .zhHans ? "\(sec)秒前" : "\(sec)s ago" }
         let min = sec / 60
         if min < 60 { return language == .zhHans ? "\(min)分钟前" : "\(min)m ago" }
-        return clockFormatter.string(from: date)
+        return (Calendar.current.isDateInToday(date) ? clockFormatter : dayClockFormatter).string(from: date)
     }
 
     private static let clockFormatter: DateFormatter = {
         let df = DateFormatter()
         df.dateFormat = "HH:mm"
+        return df
+    }()
+
+    private static let dayClockFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "M/d HH:mm"
         return df
     }()
 }
@@ -71,6 +77,7 @@ enum BrandPalette {
     static let overviewTeal = Color(red: 0.20, green: 0.58, blue: 0.72)
     static let claudeAccent = Color(red: 0.87, green: 0.49, blue: 0.35)
     static let claudeSecondary = Color(red: 0.94, green: 0.67, blue: 0.36)
+    static let codexAccent = Color(red: 0.06, green: 0.64, blue: 0.50)
     static let agyAccent = Color(red: 0.22, green: 0.66, blue: 0.84)
     static let agySecondary = Color(red: 0.34, green: 0.80, blue: 0.76)
     static let cursorAccent = Color(red: 0.58, green: 0.48, blue: 0.95)
@@ -109,6 +116,7 @@ enum BrandPalette {
     static func color(for provider: ProviderKind) -> Color {
         switch provider {
         case .claude: return claudeAccent
+        case .codex: return codexAccent
         case .antigravity: return agyAccent
         case .cursor: return cursorAccent
         }

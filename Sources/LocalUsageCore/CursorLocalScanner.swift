@@ -129,7 +129,7 @@ public final class CursorLocalScanner: @unchecked Sendable {
             dailyByDate: mergedDaily,
             cursorExtras: extras,
             scannedAt: Date(),
-            scanDurationMs: elapsedMs(since: started),
+            scanDurationMs: DateUtils.elapsedMs(since: started),
             warning: nil
         )
     }
@@ -265,7 +265,7 @@ public final class CursorLocalScanner: @unchecked Sendable {
            ) {
             cachedSnap.source = source
             cachedSnap.scannedAt = Date()
-            cachedSnap.scanDurationMs = elapsedMs(since: started)
+            cachedSnap.scanDurationMs = DateUtils.elapsedMs(since: started)
             return cachedSnap
         }
 
@@ -304,7 +304,7 @@ public final class CursorLocalScanner: @unchecked Sendable {
             dailyByDate: mergedDaily,
             cursorExtras: extras,
             scannedAt: Date(),
-            scanDurationMs: elapsedMs(since: started),
+            scanDurationMs: DateUtils.elapsedMs(since: started),
             warning: nil
         )
         store.saveSnapshot(
@@ -702,9 +702,5 @@ public final class CursorLocalScanner: @unchecked Sendable {
     private func columnString(_ stmt: OpaquePointer, _ idx: Int32) -> String? {
         guard let cstr = sqlite3_column_text(stmt, idx) else { return nil }
         return String(cString: cstr)
-    }
-
-    private func elapsedMs(since start: Date) -> Int {
-        Int(Date().timeIntervalSince(start) * 1000.0)
     }
 }

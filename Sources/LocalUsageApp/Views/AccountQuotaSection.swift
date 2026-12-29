@@ -13,42 +13,18 @@ struct AccountQuotaSection: View {
 
     var body: some View {
         if let reason = store.quotaAccessBlockReason {
-            framed { noteLabel(t.quotaAccessAlertMessage(for: reason)) }
+            noteLabel(t.quotaAccessAlertMessage(for: reason)).quotaCard(embedded: embedded)
         } else if let quota = store.quotaBySourceID[source.id] {
-            framed { quotaBody(quota) }
+            quotaBody(quota).quotaCard(embedded: embedded)
         }
     }
 
     private func quotaBody(_ quota: AccountQuota) -> some View {
-        let accent = BrandPalette.color(for: source.provider)
-        return VStack(alignment: .leading, spacing: embedded ? 8 : 10) {
+        VStack(alignment: .leading, spacing: embedded ? 8 : 10) {
             if let note = quota.note {
                 noteLabel(t.quotaNote(note))
             }
-            ForEach(quota.windows) { window in
-                let remaining = remainingFraction(window.usedFraction)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(t.quotaWindowTitle(window.id))
-                            .font(.system(size: embedded ? 11.5 : 12.5))
-                            .foregroundStyle(BrandPalette.ink(0.78))
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(t.quotaRemaining(Int((remaining * 100).rounded())))
-                            .font(.system(size: embedded ? 11.5 : 12.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(remainingColor(remaining))
-                    }
-                    UsageBar(fraction: remaining, tint: accent, height: embedded ? 4 : 6)
-                    if let resetsAt = window.resetsAt {
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            Text(t.quotaResets(in: t.quotaResetInterval(until: resetsAt, now: context.date)))
-                                .font(.system(size: 10).monospacedDigit())
-                                .foregroundStyle(BrandPalette.labelMuted)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-            }
+            QuotaWindowList(windows: quota.windows, tint: BrandPalette.color(for: source.provider), embedded: embedded)
             AccountLoginControl(store: store, source: source)
         }
     }
@@ -60,16 +36,69 @@ struct AccountQuotaSection: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
-    @ViewBuilder
-    private func framed<Inner: View>(@ViewBuilder _ inner: () -> Inner) -> some View {
-        if embedded {
-            inner()
-        } else {
-            inner()
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .cardStyle(cornerRadius: 12)
+/// Limits Codex recorded in its own logs: always available offline, with their age spelled out.
+struct RecordedLimitsSection: View {
+    let limits: RecordedAccountLimits
+    let provider: ProviderKind
+    var embedded: Bool = false
+
+    @Environment(\.appLanguage) private var language
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            VStack(alignment: .leading, spacing: embedded ? 8 : 10) {
+                QuotaWindowList(
+                    windows: limits.windows(at: context.date),
+                    tint: BrandPalette.color(for: provider),
+                    embedded: embedded
+                )
+                Text(L10n(language).recordedLimitsCaption(
+                    relative: UsageFormat.relativeTime(limits.recordedAt, language: language)
+                ))
+                .font(.system(size: 10.5))
+                .foregroundStyle(BrandPalette.labelMuted)
+            }
+        }
+        .quotaCard(embedded: embedded)
+    }
+}
+
+/// One remaining-share bar with a reset countdown per window.
+private struct QuotaWindowList: View {
+    let windows: [QuotaWindow]
+    let tint: Color
+    let embedded: Bool
+
+    @Environment(\.appLanguage) private var language
+
+    private var t: L10n { L10n(language) }
+
+    var body: some View {
+        ForEach(windows) { window in
+            let remaining = remainingFraction(window.usedFraction)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(t.quotaWindowTitle(window))
+                        .font(.system(size: embedded ? 11.5 : 12.5))
+                        .foregroundStyle(BrandPalette.ink(0.78))
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(t.quotaRemaining(Int((remaining * 100).rounded())))
+                        .font(.system(size: embedded ? 11.5 : 12.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(remainingColor(remaining))
+                }
+                UsageBar(fraction: remaining, tint: tint, height: embedded ? 4 : 6)
+                if let resetsAt = window.resetsAt {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        Text(t.quotaResets(in: t.quotaResetInterval(until: resetsAt, now: context.date)))
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(BrandPalette.labelMuted)
+                            .lineLimit(1)
+                    }
+                }
+            }
         }
     }
 
@@ -81,6 +110,20 @@ struct AccountQuotaSection: View {
         remaining <= 0.2
             ? Color(red: 0.90, green: 0.33, blue: 0.28)
             : Color(red: 0.30, green: 0.69, blue: 0.40)
+    }
+}
+
+private extension View {
+    /// A card of its own on the account page; bare inside a menu bar card.
+    @ViewBuilder
+    func quotaCard(embedded: Bool) -> some View {
+        if embedded {
+            self
+        } else {
+            padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardStyle(cornerRadius: 12)
+        }
     }
 }
 

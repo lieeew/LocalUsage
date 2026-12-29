@@ -2,6 +2,7 @@ import Foundation
 
 public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case claude
+    case codex
     case antigravity
     case cursor
 
@@ -10,6 +11,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
     public var displayName: String {
         switch self {
         case .claude: return "Claude"
+        case .codex: return "OpenAI Codex"
         case .antigravity: return "Antigravity"
         case .cursor: return "Cursor"
         }
@@ -18,6 +20,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
     public var shortName: String {
         switch self {
         case .claude: return "Claude"
+        case .codex: return "Codex"
         case .antigravity: return "AGY"
         case .cursor: return "Cursor"
         }
@@ -390,6 +393,7 @@ public struct CursorOfflineExtras: Codable, Hashable, Sendable {
 
 public enum SourceWarning: Codable, Hashable, Sendable {
     case missingProjectsDirectory
+    case missingSessionsDirectory
     case missingConversationsDirectory
     case custom(String)
 
@@ -399,6 +403,10 @@ public enum SourceWarning: Codable, Hashable, Sendable {
             return "未找到 projects 日志目录"
         case (.missingProjectsDirectory, .en):
             return "projects log directory not found"
+        case (.missingSessionsDirectory, .zhHans):
+            return "未找到 sessions 日志目录"
+        case (.missingSessionsDirectory, .en):
+            return "sessions log directory not found"
         case (.missingConversationsDirectory, .zhHans):
             return "未找到 conversations 数据库目录"
         case (.missingConversationsDirectory, .en):
@@ -415,6 +423,8 @@ public struct SourceUsageSnapshot: Identifiable, Codable, Hashable, Sendable {
     public var accuracy: DataAccuracy
     public var dailyByDate: [String: DailyUsageRecord]
     public var cursorExtras: CursorOfflineExtras?
+    /// Limits found in the source's own logs (Codex).
+    public var recordedLimits: RecordedAccountLimits?
     public var scannedAt: Date
     public var scanDurationMs: Int
     public var warning: SourceWarning?
@@ -424,6 +434,7 @@ public struct SourceUsageSnapshot: Identifiable, Codable, Hashable, Sendable {
         accuracy: DataAccuracy,
         dailyByDate: [String: DailyUsageRecord],
         cursorExtras: CursorOfflineExtras? = nil,
+        recordedLimits: RecordedAccountLimits? = nil,
         scannedAt: Date = Date(),
         scanDurationMs: Int = 0,
         warning: SourceWarning? = nil
@@ -432,6 +443,7 @@ public struct SourceUsageSnapshot: Identifiable, Codable, Hashable, Sendable {
         self.accuracy = accuracy
         self.dailyByDate = dailyByDate
         self.cursorExtras = cursorExtras
+        self.recordedLimits = recordedLimits
         self.scannedAt = scannedAt
         self.scanDurationMs = scanDurationMs
         self.warning = warning

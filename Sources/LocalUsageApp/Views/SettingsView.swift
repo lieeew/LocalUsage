@@ -53,6 +53,14 @@ struct SettingsView: View {
                     .controlSize(.small)
 
                     Button {
+                        store.addCustomSource(provider: .codex)
+                    } label: {
+                        Label(t.addCodexDir, systemImage: "plus")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button {
                         store.addCustomSource(provider: .antigravity)
                     } label: {
                         Label(t.addAGYDir, systemImage: "plus")
