@@ -38,7 +38,7 @@
 </p>
 
 ### 菜单栏面板（概览 & 全部汇总）
-可选配的紧凑型 macOS 菜单栏弹窗，支持在菜单栏自定义显示今日 **金额** 或 **Token**，弹窗内提供 **概览**（今日费用与 Token 汇总、近 30 天总览与今日活跃数据源占比环）与 **全部汇总**（按平台分组的胶囊进度条卡片及内嵌 Claude / AGY 5 小时与周限额条）双视图切换，并可一键刷新或打开桌面主仪表盘。
+可选配的紧凑型 macOS 菜单栏弹窗，支持在菜单栏自定义显示今日 **金额** 或 **Token**，弹窗内提供 **概览**（今日费用与 Token 汇总、近 30 天总览与今日活跃数据源占比环）与 **全部汇总**（按平台分组的胶囊进度条卡片及内嵌 Claude / Codex / AGY 5 小时与周限额条）双视图切换，并可一键刷新或打开桌面主仪表盘。
 
 <p align="center">
   <img src="docs/assets/zh/screenshot-menubar-overview.png" alt="LocalUsage 菜单栏面板 — 概览" width="44%" valign="top" />
@@ -62,8 +62,8 @@
 ## 核心特性
 
 - **离线优先的本地扫描**：基于系统 `libsqlite3` + SwiftUI + Swift Charts 纯只读扫描本机 JSONL 日志与 SQLite 数据库；零第三方依赖、零遥测上报。
-- **Claude 与 Antigravity (AGY) 只读限额查看**：
-  - 在单账号明细页与菜单栏「全部汇总」卡片中直观展示剩余百分比进度条与实时重置倒计时（支持 Claude 5 小时、周限额、Sonnet/分模型周限额，以及 AGY Gemini 5 小时、Gemini 周限额、Argon 周限额）。
+- **Claude、OpenAI Codex 与 Antigravity (AGY) 限额查看**：
+  - 在单账号明细页与菜单栏「全部汇总」卡片中直观展示剩余百分比进度条与实时重置倒计时（支持 Claude 5 小时、周限额、Sonnet/分模型周限额，Codex 5 小时、周限额，以及 AGY Gemini 5 小时、Gemini 周限额、Argon 周限额）。
   - 通过 `/usr/bin/security` 与本地凭据文件严格只读读取，绝不刷新或轮换 OAuth Token，绝不回写 macOS 钥匙串或 `.credentials.json`。
   - 内置美国 IP 区域检测（优先 `cloudflare.com/cdn-cgi/trace`，失败自动回退 `ipinfo.io` / `api.country.is`）：当公网 IP 不在美国或检测失败时自动跳过限额请求并给出明确原因。
 - **每日用量日报与定时通知**：
@@ -79,7 +79,7 @@
 - **OpenAI Codex（多目录）**：
   - 自动发现 `~/.codex` 与 `~/.codex-*`，读取 Codex CLI、IDE 插件与桌面端写入的会话日志（含已归档会话），按模型统计未缓存输入、缓存读写与输出 Token。
   - 按响应 ID 去重，会话归档或移动后不会重复计数；兼容仅含 `token_count` 事件的旧版日志；Priority（Fast）请求按 Fast 单价估算。
-  - 5 小时 / 周限额直接取自 Codex 写入本地日志的最新记录，无需登录与联网，并标注记录时间。
+  - 默认显示 Codex 写入本地日志的最新限额并标注记录时间，无需登录与联网；在设置中勾选「显示限额」并登录 ChatGPT 后，改为实时查询该账号的 5 小时 / 周限额（例如你在 OpenCode 中使用的账号）。
 - **OpenCode**：
   - 自动发现 `~/.local/share/opencode`，只读取 `opencode*.db` 中各条回复的 Token、费用与模型字段（兼容 opencode 1.x 与 2.x 的数据表），推理 Token 计入输出。
   - 会话分叉或数据迁移产生的副本只计一次；在 opencode 中删除会话后仍保留其用量；`claude-agent` 的回复已写入 Claude 自身日志，因此跳过以免重复计数。

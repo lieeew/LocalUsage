@@ -12,10 +12,19 @@ public struct QuotaWindow: Codable, Hashable, Sendable, Identifiable {
         self.resetsAt = resetsAt
     }
 
+    /// A window as OpenAI reports it: by its length, with the used share in percent.
+    init(minutes: Int, usedPercent: Double, resetsAtSeconds: Double?) {
+        self.init(
+            id: Self.id(minutes: minutes),
+            usedFraction: min(1, max(0, usedPercent / 100)),
+            resetsAt: resetsAtSeconds.map(Date.init(timeIntervalSince1970:))
+        )
+    }
+
     static let rollingIDPrefix = "rolling:"
 
     /// The id of a window known only by its length.
-    static func id(minutes: Int) -> String {
+    private static func id(minutes: Int) -> String {
         let hours = max(1, Int((Double(minutes) / 60).rounded()))
         switch hours {
         case 5: return "five_hour"

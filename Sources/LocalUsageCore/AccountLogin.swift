@@ -1,6 +1,6 @@
 import Foundation
 
-/// A Claude or AGY sign-in made inside LocalUsage, owned by one tracked source.
+/// A Claude, Codex or AGY sign-in made inside LocalUsage, owned by one tracked source.
 public struct AccountLogin: Codable, Equatable, Sendable {
     public var accessToken: String
     public var refreshToken: String?
@@ -83,7 +83,7 @@ enum AccountTokenOutcome: Sendable {
 }
 
 /// Hands out each source's access token, renewing it shortly before it expires. Renewals of one
-/// source never overlap, because Claude rotates the refresh token on every use.
+/// source never overlap, because Claude and OpenAI rotate the refresh token on every use.
 actor AccountSessions {
     static let renewalMargin: TimeInterval = 5 * 60
 

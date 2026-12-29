@@ -16,11 +16,12 @@ extension ProviderKind {
         switch self {
         case .claude: ClaudeAccountQuota.self
         case .antigravity: AntigravityAccountQuota.self
-        case .codex, .opencode, .cursor: nil
+        case .codex: CodexAccountQuota.self
+        case .opencode, .cursor: nil
         }
     }
 
-    /// Claude and AGY accounts have 5-hour / weekly limits read with a LocalUsage sign-in.
+    /// Claude, Codex and AGY accounts have 5-hour / weekly limits read with a LocalUsage sign-in.
     public var hasAccountLimits: Bool { accountLimitsClient != nil }
 }
 
@@ -171,6 +172,11 @@ struct PKCE {
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
     }
+
+    static func decodeBase64URL(_ text: String) -> Data? {
+        let base64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        return Data(base64Encoded: base64 + String(repeating: "=", count: (4 - base64.count % 4) % 4))
+    }
 }
 
 func authorizeInBrowser(
@@ -203,7 +209,7 @@ func authorizeInBrowser(
     }
 }
 
-/// Answers the browser's one redirect to `http://localhost:<port><path>` and hands back its `code`.
+/// Answers the browser's one redirect to `http://<host>:<port><path>` and hands back its `code`.
 final class LoopbackCallbackServer: @unchecked Sendable {
     private static let headerLimit = 16_384
     private static let headerTerminator = Data("\r\n\r\n".utf8)
@@ -223,7 +229,20 @@ final class LoopbackCallbackServer: @unchecked Sendable {
         self.path = path
     }
 
-    static func start(state: String, port: UInt16? = nil, path: String = "/callback") async throws -> LoopbackCallbackServer {
+    /// For clients that only accept fixed callback ports, any of which may be taken.
+    static func start(
+        state: String, firstFreeOf ports: [UInt16], host: String, path: String
+    ) async throws -> LoopbackCallbackServer {
+        for port in ports {
+            if let server = try? await start(state: state, port: port, host: host, path: path) { return server }
+        }
+        throw OAuthLoginError.listenerFailed
+    }
+
+    /// `host` is how the redirect names this Mac; it has to match what the client registered.
+    static func start(
+        state: String, port: UInt16? = nil, host: String = "localhost", path: String = "/callback"
+    ) async throws -> LoopbackCallbackServer {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(
             host: .ipv4(.loopback),
@@ -241,7 +260,7 @@ final class LoopbackCallbackServer: @unchecked Sendable {
                         continuation.resume(throwing: OAuthLoginError.listenerFailed)
                         return
                     }
-                    server.redirectURI = "http://localhost:\(port)\(path)"
+                    server.redirectURI = "http://\(host):\(port)\(path)"
                     continuation.resume()
                 case .failed, .cancelled:
                     listener.stateUpdateHandler = nil

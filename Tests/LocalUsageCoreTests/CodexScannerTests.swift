@@ -180,8 +180,8 @@ struct CodexScannerTests {
             recordedAt: now.addingTimeInterval(-600)
         )
         #expect(limits.windows(at: now).map(\.usedFraction) == [0, 0.4])
-        #expect(QuotaWindow.id(minutes: 299) == "five_hour")
-        #expect(QuotaWindow(id: QuotaWindow.id(minutes: 43_200), usedFraction: 0, resetsAt: nil).rollingHours == 720)
+        #expect(QuotaWindow(minutes: 299, usedPercent: 0, resetsAtSeconds: nil).id == "five_hour")
+        #expect(QuotaWindow(minutes: 43_200, usedPercent: 0, resetsAtSeconds: nil).rollingHours == 720)
     }
 
     @Test("Discovers Claude and Codex homes, and warns when a source has no logs")

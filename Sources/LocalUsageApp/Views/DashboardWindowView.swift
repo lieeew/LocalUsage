@@ -273,13 +273,7 @@ struct DashboardWindowView: View {
                         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 }
 
-                if snap.source.readsAccountLimits {
-                    AccountQuotaSection(store: store, source: snap.source)
-                }
-
-                if let limits = snap.recordedLimits {
-                    RecordedLimitsSection(limits: limits, provider: snap.source.provider)
-                }
+                SourceLimitsSection(store: store, snapshot: snap)
 
                 AccountCardView(
                     title: snap.source.displayName,

@@ -38,7 +38,7 @@ Tactile tear-off desk calendar cover (drag down, swipe on trackpad, scroll wheel
 </p>
 
 ### Menu Bar Panel (Overview & All Sources)
-Optional compact macOS menu bar popover with configurable status-bar metric (**Cost** or **Tokens**), **Overview** (today's cost & tokens headline, 30-day totals, and active source share rings) and **All Sources** (provider-grouped cards with capsule usage bars and embedded Claude/AGY 5-hour & weekly limit bars), plus quick refresh and one-click jump to the desktop dashboard.
+Optional compact macOS menu bar popover with configurable status-bar metric (**Cost** or **Tokens**), **Overview** (today's cost & tokens headline, 30-day totals, and active source share rings) and **All Sources** (provider-grouped cards with capsule usage bars and embedded Claude/Codex/AGY 5-hour & weekly limit bars), plus quick refresh and one-click jump to the desktop dashboard.
 
 <p align="center">
   <img src="docs/assets/screenshot-menubar-overview.png" alt="LocalUsage Menu Bar Panel — Overview" width="44%" valign="top" />
@@ -62,8 +62,8 @@ Live **English / 中文** language switching, **Follow System / Light / Dark** a
 ## Features
 
 - **Offline-First Local Scanning**: Pure read-only scanning of local JSONL logs and SQLite databases using system `libsqlite3` + SwiftUI + Swift Charts. Zero third-party dependencies, zero telemetry.
-- **Read-Only Account Limits (Claude & Antigravity / AGY)**:
-  - Displays remaining-percentage bars and live reset countdowns in both Account Detail views and Menu Bar All Sources cards (Claude 5-hour, Weekly, Sonnet/model-scoped weekly; AGY Gemini 5-hour, Gemini weekly, Argon weekly).
+- **Account Limits (Claude, OpenAI Codex & Antigravity / AGY)**:
+  - Displays remaining-percentage bars and live reset countdowns in both Account Detail views and Menu Bar All Sources cards (Claude 5-hour, Weekly, Sonnet/model-scoped weekly; Codex 5-hour, Weekly; AGY Gemini 5-hour, Gemini weekly, Argon weekly).
   - Strictly read-only credential access via `/usr/bin/security` and local token files — never refreshes or rotates OAuth tokens and never writes back to macOS Keychain or `.credentials.json`.
   - Protected by a built-in US-IP region gate (`cloudflare.com/cdn-cgi/trace`, with fallback to `ipinfo.io` and `api.country.is`): skips quota requests automatically with a clear notice when the public IP is outside the United States or cannot be verified.
 - **Daily Usage Report & Scheduled Notification**:
@@ -79,7 +79,7 @@ Live **English / 中文** language switching, **Follow System / Light / Dark** a
 - **OpenAI Codex (Multi-Directory)**:
   - Auto-discovers `~/.codex` and `~/.codex-*`, reading the session logs written by the Codex CLI, IDE extension, and desktop app (including archived sessions), with uncached input, cache read/write, and output tokens per model.
   - Deduplicates by response ID, so archiving or moving a session never counts it twice; supports older logs that only contain `token_count` events; prices Priority (Fast) requests at the fast rate.
-  - Shows 5-hour / weekly limits from the latest record in Codex's own local logs, with the time it was recorded — no sign-in or network request.
+  - Shows the limits last recorded in Codex's own local logs, with the time — no sign-in or network request. Turn on **Show limits** in Settings and sign in with ChatGPT to read the account's live 5-hour / weekly limits instead, e.g. for the account you use in OpenCode.
 - **OpenCode**:
   - Auto-discovers `~/.local/share/opencode`, reading only the token, cost, and model fields of the responses in `opencode*.db` (both the opencode 1.x and 2.x tables), with reasoning tokens counted as output.
   - Counts forked and migrated responses once, keeps the usage of sessions later deleted in opencode, and skips `claude-agent` responses because Claude's own logs already contain them.

@@ -1,8 +1,24 @@
 import SwiftUI
 import LocalUsageCore
 
-/// 5-hour and weekly limits for one Claude or AGY account, with its LocalUsage sign-in.
-struct AccountQuotaSection: View {
+/// A source's 5-hour / weekly limits: read live once the user turned that on, otherwise whatever its
+/// own logs recorded.
+struct SourceLimitsSection: View {
+    let store: UsageStore
+    let snapshot: SourceUsageSnapshot
+    var embedded: Bool = false
+
+    var body: some View {
+        if snapshot.source.readsAccountLimits {
+            AccountQuotaSection(store: store, source: snapshot.source, embedded: embedded)
+        } else if let limits = snapshot.recordedLimits {
+            RecordedLimitsSection(limits: limits, provider: snapshot.source.provider, embedded: embedded)
+        }
+    }
+}
+
+/// Live limits for one account, with its LocalUsage sign-in.
+private struct AccountQuotaSection: View {
     let store: UsageStore
     let source: TrackedSource
     var embedded: Bool = false
@@ -39,7 +55,7 @@ struct AccountQuotaSection: View {
 }
 
 /// Limits Codex recorded in its own logs: always available offline, with their age spelled out.
-struct RecordedLimitsSection: View {
+private struct RecordedLimitsSection: View {
     let limits: RecordedAccountLimits
     let provider: ProviderKind
     var embedded: Bool = false

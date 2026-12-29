@@ -154,12 +154,9 @@ private extension CodexSessionLog {
             let resets_at: Double?
 
             var quotaWindow: QuotaWindow? {
-                guard let window_minutes else { return nil }
-                return QuotaWindow(
-                    id: QuotaWindow.id(minutes: window_minutes),
-                    usedFraction: min(1, max(0, used_percent / 100)),
-                    resetsAt: resets_at.map(Date.init(timeIntervalSince1970:))
-                )
+                window_minutes.map {
+                    QuotaWindow(minutes: $0, usedPercent: used_percent, resetsAtSeconds: resets_at)
+                }
             }
         }
 
