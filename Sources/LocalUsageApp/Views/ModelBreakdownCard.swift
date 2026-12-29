@@ -4,6 +4,7 @@ import LocalUsageCore
 /// Per-model usage table with click-to-sort column headers and an inline share bar.
 struct ModelBreakdownCard: View {
     let models: [ModelUsageRecord]
+    let pricing: PricingCatalog
     var onConfigureRates: (() -> Void)? = nil
 
     @Environment(\.appLanguage) private var language
@@ -52,7 +53,7 @@ struct ModelBreakdownCard: View {
                     .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(BrandPalette.textPrimary)
                 Spacer()
-                if let onConfigureRates, models.contains(where: { !$0.isPriced && $0.model != "cursor-estimated" }) {
+                if let onConfigureRates, models.contains(where: pricing.lacksRate) {
                     Button(t.configureUnpricedRates, action: onConfigureRates)
                         .buttonStyle(.plain)
                         .font(.system(size: 11.5, weight: .medium))
@@ -116,6 +117,14 @@ struct ModelBreakdownCard: View {
         .buttonStyle(.plain)
     }
 
+    /// Which price list entry the model was matched to, or why it has no price.
+    private func priceNote(_ m: ModelUsageRecord) -> String? {
+        if pricing.lacksRate(for: m) { return t.noPriceMatch(in: pricing.metadata) }
+        // Free usage is known to cost nothing, whatever the list says about a similarly named model.
+        if m.hasCost, m.costUSD == 0 { return nil }
+        return pricing.match(m.model).map { t.priceMatch($0, for: m.model) }
+    }
+
     private func row(_ m: ModelUsageRecord) -> some View {
         let shareValue = usesCostForShare ? m.costUSD : Double(m.tokens.total)
         let fraction = min(1, max(0, shareValue / shareMax))
@@ -127,9 +136,17 @@ struct ModelBreakdownCard: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(BrandPalette.textPrimary)
                         .lineLimit(1)
-                    if !m.isPriced {
+                    if !m.isPriced, pricing.match(m.model) == nil {
                         BadgeChip(text: t.unpricedBadge, tint: .orange)
                     }
+                }
+                if let note = priceNote(m) {
+                    Text(note)
+                        .font(.system(size: 10))
+                        .foregroundStyle(BrandPalette.labelMuted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(note)
                 }
                 UsageBar(fraction: fraction, height: 4)
                     .frame(maxWidth: 220, alignment: .leading)

@@ -200,6 +200,26 @@ struct L10n {
     var tableHeaderModel: String { t("Model", "模型") }
     var tableHeaderReqs: String { t("Reqs", "请求") }
     var unpricedBadge: String { t("Unpriced", "未定价") }
+
+    /// The matched entry is only named when it isn't simply the model itself.
+    func priceMatch(_ match: PriceMatch, for model: String) -> String {
+        let rates = match.rates
+        let prices = [
+            (tokenInput, rates.inputPerMillion), (tokenOutput, rates.outputPerMillion),
+            (tableHeaderCacheRead, rates.cacheReadPerMillion)
+        ].map { "\($0) $\(String(format: "%g", $1))" }.joined(separator: " · ")
+        let origin = match.isCustom ? t("Custom rate", "自定义单价") : t("List price", "参考单价")
+        let entry = match.entry.lowercased() == model.lowercased() ? "" : t(" (matched \(match.entry))", "（匹配 \(match.entry)）")
+        return "\(origin)\(entry): \(prices) / 1M"
+    }
+
+    func noPriceMatch(in list: PricingCatalogMetadata) -> String {
+        let date = list.updatedAt.map { String($0.prefix(10)) } ?? "—"
+        return t(
+            "No match among \(list.modelCount) prices updated \(date)",
+            "价格表（\(date) 更新，\(list.modelCount) 条）中没有匹配的模型"
+        )
+    }
     var tokenInput: String { t("Input", "输入") }
     var tokenOutput: String { t("Output", "输出") }
     var tokenCacheRead: String { t("Cache Read", "缓存读取") }

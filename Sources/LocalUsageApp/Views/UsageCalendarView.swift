@@ -186,7 +186,7 @@ struct UsageCalendarView: View {
                         summaryBox(t.reportTokens, UsageFormat.compactTokens(record.tokens.total))
                         summaryBox(t.reportRequests, UsageFormat.exactInt(Int64(record.requestCount)))
                     }
-                    ModelBreakdownCard(models: Array(record.models.values)) {
+                    ModelBreakdownCard(models: Array(record.models.values), pricing: store.pricing) {
                         store.selectedNav = .settings
                     }
                 } else {

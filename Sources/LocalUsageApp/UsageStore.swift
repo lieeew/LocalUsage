@@ -88,7 +88,8 @@ final class UsageStore {
     var launchAtLogin: Bool = false
     var isSyncingPricing: Bool = false
     var isRebuildingCache: Bool = false
-    var pricingMetadata = PricingCatalogMetadata(modelCount: 0)
+    /// The price list behind the shown costs.
+    private(set) var pricing: PricingCatalog = .bundled
     var cacheStats: UsageCacheStore.CacheStats = UsageCacheStore.CacheStats()
     /// Remote 5-hour and weekly limits, keyed by source id. Empty while the IP gate is closed.
     var quotaBySourceID: [String: AccountQuota] = [:]
@@ -154,18 +155,18 @@ final class UsageStore {
         let dbStore = cacheStore
         let sources = enabledSources
         let rates = config.customRates
-        let (cached, stats, metadata) = await Task.detached(priority: .userInitiated) {
+        let (cached, stats, pricing) = await Task.detached(priority: .userInitiated) {
             (
                 dbStore.loadAnyCachedSnapshots(for: sources),
                 dbStore.stats(),
-                PricingCatalog.loadEffective(customRates: rates).metadata
+                PricingCatalog.loadEffective(customRates: rates)
             )
         }.value
+        self.pricing = pricing
         if snapshots.isEmpty {
             snapshots = cached
         }
         cacheStats = stats
-        pricingMetadata = metadata
     }
 
     var enabledSources: [TrackedSource] {
@@ -222,7 +223,7 @@ final class UsageStore {
         multiSeries = UsageAggregator.multiSourceSeries(snapshots: enabled, windowDays: days, endingOn: now)
         windowSummaries = window
         sidebarSummaries = sidebar
-        unpricedDiscoveredModels = Self.unpricedModels(in: enabled)
+        unpricedDiscoveredModels = unpricedModels(in: enabled)
         dailyReport = DailyReport.build(snapshots: enabled, now: now)
     }
 
@@ -237,11 +238,11 @@ final class UsageStore {
         tearReplayToken += 1
     }
 
-    private static func unpricedModels(in snapshots: [SourceUsageSnapshot]) -> [String] {
+    private func unpricedModels(in snapshots: [SourceUsageSnapshot]) -> [String] {
         var models = Set<String>()
         for snap in snapshots {
             for rec in snap.dailyByDate.values {
-                for (name, m) in rec.models where !m.isPriced && name != "cursor-estimated" && name != ModelUsageRecord.unattributedModel {
+                for (name, m) in rec.models where pricing.lacksRate(for: m) {
                     models.insert(name)
                 }
             }
@@ -352,7 +353,7 @@ final class UsageStore {
         let dbStore = self.cacheStore
         let daysBack = ScannerRegistry.scanDaysBack
 
-        let (results, stats, metadata) = await Task.detached(priority: .utility) {
+        let (results, stats, pricing) = await Task.detached(priority: .utility) {
             let pricing = PricingCatalog.loadEffective(customRates: rates)
             let snapshots: [SourceUsageSnapshot] = await withTaskGroup(of: (Int, SourceUsageSnapshot?).self) { group in
                 for (index, source) in activeSources.enumerated() {
@@ -367,10 +368,10 @@ final class UsageStore {
                 }
                 return ordered.sorted { $0.0 < $1.0 }.compactMap(\.1)
             }
-            return (snapshots, dbStore.stats(), pricing.metadata)
+            return (snapshots, dbStore.stats(), pricing)
         }.value
 
-        self.pricingMetadata = metadata
+        self.pricing = pricing
         self.snapshots = results
         self.cacheStats = stats
         self.lastUpdated = Date()

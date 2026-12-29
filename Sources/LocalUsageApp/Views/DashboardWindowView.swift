@@ -199,7 +199,7 @@ struct DashboardWindowView: View {
                     }
                 }
 
-                ModelBreakdownCard(models: summary.modelBreakdown) {
+                ModelBreakdownCard(models: summary.modelBreakdown, pricing: store.pricing) {
                     store.selectedNav = .settings
                 }
             }
@@ -301,7 +301,7 @@ struct DashboardWindowView: View {
                     cursorOfflinePanel(extras: extras)
                 }
 
-                ModelBreakdownCard(models: summary.modelBreakdown) {
+                ModelBreakdownCard(models: summary.modelBreakdown, pricing: store.pricing) {
                     store.selectedNav = .settings
                 }
             }

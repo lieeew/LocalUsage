@@ -76,6 +76,20 @@ public struct ModelRates: Sendable, Hashable {
     }
 }
 
+/// The price list entry a model name was matched to.
+public struct PriceMatch: Sendable, Hashable {
+    /// The matched entry's own name, which can differ from the model's (alias, provider prefix, suffix).
+    public let entry: String
+    public let rates: ModelRates
+    public let isCustom: Bool
+}
+
+/// A price list file, of which the most recently updated copy is used.
+protocol DatedPricingFile: Decodable {
+    var updated_at: String? { get }
+    var isEmpty: Bool { get }
+}
+
 public struct PricingCatalogMetadata: Sendable, Hashable {
     public var modelCount: Int
     public var updatedAt: String?
@@ -101,10 +115,13 @@ public final class PricingCatalog: @unchecked Sendable {
         let canonical: String
     }
 
-    private struct SupplementFile: Decodable {
+    private struct SupplementFile: DatedPricingFile {
+        let updated_at: String?
         let pricing: [String: SupplementEntry]
         let fast_multipliers: [String: Double]
         let alias_rules: [AliasRuleEntry]
+
+        var isEmpty: Bool { pricing.isEmpty }
     }
 
     private struct SupplementEntry: Decodable {
@@ -119,10 +136,12 @@ public final class PricingCatalog: @unchecked Sendable {
         let canonical: String
     }
 
-    struct CompactCatalogFile: Codable {
+    struct CompactCatalogFile: Codable, DatedPricingFile {
         let updated_at: String?
         let sources: [String]?
         let models: [String: CompactModel]
+
+        var isEmpty: Bool { models.isEmpty }
     }
 
     struct CompactModel: Codable {
@@ -146,10 +165,10 @@ public final class PricingCatalog: @unchecked Sendable {
     public let metadata: PricingCatalogMetadata
     public let fingerprint: String
 
-    /// Per-catalog memo of `resolve` results (including misses). Real usage only touches a handful of
+    /// Per-catalog memo of `match` results (including misses). Real usage only touches a handful of
     /// distinct model names, while every usage event asks for a price, so this stays tiny.
-    private let resolveLock = NSLock()
-    private var resolveCache: [String: ModelRates?] = [:]
+    private let matchLock = NSLock()
+    private var matchCache: [String: PriceMatch?] = [:]
 
     public static let bundled: PricingCatalog = PricingCatalog(customRates: [], useLocalCache: false)
 
@@ -213,30 +232,14 @@ public final class PricingCatalog: @unchecked Sendable {
         }
         self.customOverrides = overrides
 
-        var supplementRawBytes: Data?
-        let parsedSupplement: SupplementFile? = {
-            if let overrideData = supplementDataOverride,
-               let decoded = try? JSONDecoder().decode(SupplementFile.self, from: overrideData),
-               !decoded.pricing.isEmpty {
-                supplementRawBytes = overrideData
-                return decoded
-            }
-            if useLocalCache,
-               let cachedData = try? Data(contentsOf: AccountConfigManager.cachedPricingSupplementURL()),
-               let decoded = try? JSONDecoder().decode(SupplementFile.self, from: cachedData),
-               !decoded.pricing.isEmpty {
-                supplementRawBytes = cachedData
-                return decoded
-            }
-            if let bundledData = Self.loadResourceData(name: "pricing_supplement", ext: "json"),
-               let decoded = try? JSONDecoder().decode(SupplementFile.self, from: bundledData) {
-                supplementRawBytes = bundledData
-                return decoded
-            }
-            return nil
-        }()
+        let supplement = Self.loadFile(
+            SupplementFile.self,
+            override: supplementDataOverride,
+            cacheURL: useLocalCache ? AccountConfigManager.cachedPricingSupplementURL() : nil,
+            resource: "pricing_supplement"
+        )
 
-        if let parsed = parsedSupplement {
+        if let parsed = supplement?.file {
             var map: [String: ModelRates] = [:]
             for (k, v) in parsed.pricing {
                 map[k] = ModelRates(
@@ -258,33 +261,14 @@ public final class PricingCatalog: @unchecked Sendable {
             self.aliasRules = []
         }
 
-        var loadedFromCache = false
-        var primaryRawBytes: Data?
-        let parsedPrimary: CompactCatalogFile? = {
-            if let overrideData = snapshotDataOverride,
-               let decoded = try? JSONDecoder().decode(CompactCatalogFile.self, from: overrideData),
-               !decoded.models.isEmpty {
-                loadedFromCache = true
-                primaryRawBytes = overrideData
-                return decoded
-            }
-            if useLocalCache,
-               let cachedData = try? Data(contentsOf: AccountConfigManager.cachedPricingSnapshotURL()),
-               let decoded = try? JSONDecoder().decode(CompactCatalogFile.self, from: cachedData),
-               !decoded.models.isEmpty {
-                loadedFromCache = true
-                primaryRawBytes = cachedData
-                return decoded
-            }
-            if let bundledData = Self.loadResourceData(name: "pricing_litellm_snapshot", ext: "json"),
-               let decoded = try? JSONDecoder().decode(CompactCatalogFile.self, from: bundledData) {
-                primaryRawBytes = bundledData
-                return decoded
-            }
-            return nil
-        }()
+        let primary = Self.loadFile(
+            CompactCatalogFile.self,
+            override: snapshotDataOverride,
+            cacheURL: useLocalCache ? AccountConfigManager.cachedPricingSnapshotURL() : nil,
+            resource: "pricing_litellm_snapshot"
+        )
 
-        if let parsed = parsedPrimary {
+        if let parsed = primary?.file {
             var map: [String: ModelRates] = [:]
             for (k, m) in parsed.models {
                 map[k] = ModelRates(
@@ -304,7 +288,7 @@ public final class PricingCatalog: @unchecked Sendable {
                 modelCount: map.count + self.supplementPricing.count,
                 updatedAt: parsed.updated_at,
                 sources: parsed.sources ?? ["LiteLLM"],
-                isUsingCachedCatalog: loadedFromCache
+                isUsingCachedCatalog: primary?.isCached ?? false
             )
         } else {
             self.primaryPricing = [:]
@@ -317,11 +301,30 @@ public final class PricingCatalog: @unchecked Sendable {
         }
 
         self.fingerprint = Self.computeFingerprint(
-            primaryData: primaryRawBytes,
-            supplementData: supplementRawBytes,
+            primaryData: primary?.data,
+            supplementData: supplement?.data,
             customOverrides: overrides,
             metadata: self.metadata
         )
+    }
+
+    /// The downloaded copy, unless the app was updated since and now ships a newer one.
+    static func loadFile<File: DatedPricingFile>(
+        _ type: File.Type,
+        override: Data?,
+        cacheURL: URL?,
+        resource: String
+    ) -> (data: Data, file: File, isCached: Bool)? {
+        func decode(_ data: Data?, isCached: Bool) -> (data: Data, file: File, isCached: Bool)? {
+            guard let data, let file = try? JSONDecoder().decode(type, from: data), !file.isEmpty else { return nil }
+            return (data, file, isCached)
+        }
+        if let overridden = decode(override, isCached: true) { return overridden }
+
+        let bundled = decode(loadResourceData(name: resource, ext: "json"), isCached: false)
+        guard let cached = decode(cacheURL.flatMap { try? Data(contentsOf: $0) }, isCached: true) else { return bundled }
+        let updatedAt = { (file: File?) in file?.updated_at.flatMap(DateUtils.parseISOTimestamp) ?? .distantPast }
+        return updatedAt(bundled?.file) > updatedAt(cached.file) ? bundled : cached
     }
 
     private static func computeFingerprint(
@@ -369,39 +372,49 @@ public final class PricingCatalog: @unchecked Sendable {
     }
 
     public func resolve(_ model: String) -> ModelRates? {
-        resolveLock.lock()
-        if let cached = resolveCache[model] {
-            resolveLock.unlock()
-            return cached
-        }
-        resolveLock.unlock()
-
-        let rates = resolveUncached(model)
-        resolveLock.lock()
-        resolveCache[model] = .some(rates)
-        resolveLock.unlock()
-        return rates
+        match(model)?.rates
     }
 
-    private func resolveUncached(_ model: String) -> ModelRates? {
+    public func match(_ model: String) -> PriceMatch? {
+        matchLock.lock()
+        if let cached = matchCache[model] {
+            matchLock.unlock()
+            return cached
+        }
+        matchLock.unlock()
+
+        let match = matchUncached(model)
+        matchLock.lock()
+        matchCache[model] = .some(match)
+        matchLock.unlock()
+        return match
+    }
+
+    /// Whether `record` needs a rate from the user. Usage without a cost isn't enough: Cursor logs some
+    /// requests without tokens, and its placeholder rows aren't models at all.
+    public func lacksRate(for record: ModelUsageRecord) -> Bool {
+        !record.isPriced
+            && !["cursor-estimated", ModelUsageRecord.unattributedModel].contains(record.model)
+            && match(record.model) == nil
+    }
+
+    private func matchUncached(_ model: String) -> PriceMatch? {
         let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
         // 1. User custom override always wins.
-        if let custom = customOverrides[trimmed.lowercased()] {
-            return custom
-        }
+        if let custom = customMatch(trimmed) { return custom }
 
         // 2. Alias canonicalization.
-        if let canonical = canonicalName(for: trimmed), canonical != trimmed {
-            if let custom = customOverrides[canonical.lowercased()] {
-                return custom
-            }
-            if let rates = lookup(canonical) {
-                return rates
-            }
+        if let canonical = canonicalName(for: trimmed), canonical != trimmed,
+           let match = customMatch(canonical) ?? lookup(canonical) {
+            return match
         }
         return lookup(trimmed)
+    }
+
+    private func customMatch(_ name: String) -> PriceMatch? {
+        customOverrides[name.lowercased()].map { PriceMatch(entry: name, rates: $0, isCustom: true) }
     }
 
     public func estimatedCostDollars(model: String, tokens: TokenUsage) -> Double? {
@@ -418,32 +431,24 @@ public final class PricingCatalog: @unchecked Sendable {
         return nil
     }
 
-    private func lookup(_ name: String) -> ModelRates? {
-        if let r = supplementPricing[name] { return r }
-        if let r = primaryPricing[name] { return r }
-        if let r = fastVariant(name) { return r }
-        return fuzzyPrimary(name)
+    private func lookup(_ name: String) -> PriceMatch? {
+        exactEntry(name) ?? fastVariant(name) ?? fuzzyPrimary(name)
     }
 
-    private func fastVariant(_ name: String) -> ModelRates? {
+    private func exactEntry(_ name: String) -> PriceMatch? {
+        (supplementPricing[name] ?? primaryPricing[name]).map { PriceMatch(entry: name, rates: $0, isCustom: false) }
+    }
+
+    private func fastVariant(_ name: String) -> PriceMatch? {
         guard name.hasSuffix("-fast"), name.count > 5 else { return nil }
         let base = String(name.dropLast(5))
-        guard let (key, rates) = baseEntry(base) else { return nil }
-        let mult: Double?
-        if rates.fastMultiplier != 1.0 {
-            mult = rates.fastMultiplier
-        } else {
-            mult = fastMultiplier(for: key) ?? fastMultiplier(for: base)
+        guard let match = exactEntry(base) ?? fuzzyPrimary(base) else { return nil }
+        let multiplier = match.rates.fastMultiplier != 1.0
+            ? match.rates.fastMultiplier
+            : fastMultiplier(for: match.entry) ?? fastMultiplier(for: base)
+        return multiplier.map {
+            PriceMatch(entry: match.entry, rates: match.rates.scaled(by: $0), isCustom: false)
         }
-        guard let factor = mult else { return nil }
-        return rates.scaled(by: factor)
-    }
-
-    private func baseEntry(_ base: String) -> (String, ModelRates)? {
-        if let r = supplementPricing[base] { return (base, r) }
-        if let r = primaryPricing[base] { return (base, r) }
-        if let r = fuzzyPrimary(base) { return (base, r) }
-        return nil
     }
 
     private func fastMultiplier(for model: String) -> Double? {
@@ -460,24 +465,17 @@ public final class PricingCatalog: @unchecked Sendable {
         return nil
     }
 
-    private func fuzzyPrimary(_ model: String) -> ModelRates? {
+    private func fuzzyPrimary(_ model: String) -> PriceMatch? {
         let normalized = Self.normalizedKey(model)
-        var bestKey: String?
-        var bestRates: ModelRates?
+        var best: PriceMatch?
         for (key, rates) in primaryPricing {
             if Self.keyMatches(key: key, rawModel: model, normalizedModel: normalized) {
-                if let current = bestKey {
-                    if key.count > current.count || (key.count == current.count && key < current) {
-                        bestKey = key
-                        bestRates = rates
-                    }
-                } else {
-                    bestKey = key
-                    bestRates = rates
-                }
+                if let current = best?.entry,
+                   key.count < current.count || (key.count == current.count && key > current) { continue }
+                best = PriceMatch(entry: key, rates: rates, isCustom: false)
             }
         }
-        return bestRates
+        return best
     }
 
     private static func normalizedKey(_ text: String) -> String {

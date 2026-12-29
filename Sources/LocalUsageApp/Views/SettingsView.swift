@@ -442,7 +442,7 @@ struct SettingsView: View {
 
     private var onlinePricingSection: some View {
         let t = store.l10n
-        let meta = store.pricingMetadata
+        let meta = store.pricing.metadata
         let modeText = meta.isUsingCachedCatalog ? t.pricingModeCached : t.pricingModeBundled
         let sourceText = meta.sources.isEmpty ? "LiteLLM" : meta.sources.joined(separator: " + ")
         let updatedText = meta.updatedAt ?? t.pricingUpdatedBundledFallback

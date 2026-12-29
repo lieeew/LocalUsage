@@ -40,6 +40,38 @@ struct PricingAndAggregatorTests {
         #expect(c.resolve("my-model")?.outputPerMillion == 3)
     }
 
+    @Test("A downloaded price list is only used while it is newer than the bundled one", arguments: [
+        ("2020-01-01T00:00:00Z", false), ("2099-01-01T00:00:00Z", true)
+    ])
+    func newestPriceListWins(updatedAt: String, usesDownload: Bool) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("LocalUsage-Prices-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(#"{"updated_at":"\#(updatedAt)","models":{"only-downloaded":{"i":1,"o":2,"cw":1,"cr":0.1}}}"#.utf8).write(to: url)
+
+        let loaded = PricingCatalog.loadFile(
+            PricingCatalog.CompactCatalogFile.self, override: nil, cacheURL: url, resource: "pricing_litellm_snapshot"
+        )
+        #expect(loaded?.isCached == usesDownload)
+        #expect((loaded?.file.models["only-downloaded"] != nil) == usesDownload)
+    }
+
+    @Test("A match names the price list entry it came from")
+    func priceMatches() {
+        let json = #"{"models":{"vendor/model-a":{"i":1,"o":2,"cw":1,"cr":0.1,"fast":3}}}"#
+        let catalog = PricingCatalog(
+            customRates: [CustomModelRate(model: "Mine", inputPerMillion: 5, outputPerMillion: 6)],
+            snapshotDataOverride: Data(json.utf8)
+        )
+        #expect(catalog.match("model-a-20261201")?.entry == "vendor/model-a")
+        #expect(catalog.match("model-a-fast")?.rates.inputPerMillion == 3)
+        #expect(catalog.match("mine")?.isCustom == true)
+        #expect(catalog.match("model-b") == nil)
+        // Costless usage of a listed model (Cursor requests without tokens) needs no custom rate.
+        #expect(!catalog.lacksRate(for: ModelUsageRecord(model: "model-a", requestCount: 1)))
+        #expect(catalog.lacksRate(for: ModelUsageRecord(model: "model-b", requestCount: 1)))
+        #expect(PricingCatalog.bundled.match("gpt-6.3-astra")?.entry == "gpt-6.3-astra")
+    }
+
     @Test("DayKeyCache matches localDayKey across midnight and DST boundaries")
     func dayKeyCacheMatchesLocalDayKey() {
         var cal = Calendar(identifier: .gregorian)
