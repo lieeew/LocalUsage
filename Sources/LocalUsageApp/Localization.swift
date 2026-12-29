@@ -75,6 +75,7 @@ struct L10n {
     var sidebarAllSources: String { t("All Sources", "全部汇总") }
     var sidebarClaudeAccounts: String { t("Claude Accounts", "Claude 账号") }
     var sidebarCodex: String { "OpenAI Codex" }
+    var sidebarOpenCode: String { "OpenCode" }
     var sidebarAntigravity: String { "Antigravity (AGY)" }
     var sidebarCursor: String { "Cursor" }
     var sidebarPreferences: String { t("Preferences", "配置") }
@@ -87,7 +88,7 @@ struct L10n {
 
     var totalConsumptionTitle: String { t("Total Consumption", "总消耗汇总") }
     var totalConsumptionSubtitle: String {
-        t("Combined across all enabled Claude, Codex, AGY & Cursor sources", "合并全部启用的 Claude / Codex / AGY / Cursor 数据源")
+        t("Combined across all enabled Claude, Codex, OpenCode, AGY & Cursor sources", "合并全部启用的 Claude / Codex / OpenCode / AGY / Cursor 数据源")
     }
     var accountsAndDirectoriesHeading: String { t("Accounts & Directories", "各账号与目录明细") }
 
@@ -104,8 +105,8 @@ struct L10n {
     var emptyStateTitle: String { t("No usage sources yet", "还没有可用的数据源") }
     var emptyStateMessage: String {
         t(
-            "Re-scan the default locations or add a Claude / Codex / AGY / Cursor data directory to start tracking usage.",
-            "重新扫描默认位置，或手动添加 Claude / Codex / AGY / Cursor 数据目录即可开始统计用量。"
+            "Re-scan the default locations or add a Claude / Codex / OpenCode / AGY / Cursor data directory to start tracking usage.",
+            "重新扫描默认位置，或手动添加 Claude / Codex / OpenCode / AGY / Cursor 数据目录即可开始统计用量。"
         )
     }
 
@@ -377,10 +378,8 @@ struct L10n {
 
     var launchAtLoginLabel: String { t("Launch LocalUsage at macOS login", "登录 macOS 时自动启动 LocalUsage") }
 
-    var sourcesSectionTitle: String { t("Accounts & Local Directories (Claude / Codex / AGY / Cursor)", "账号与本地目录（Claude / Codex / AGY / Cursor）") }
-    var addClaudeDir: String { t("Add Claude Directory", "添加 Claude 目录") }
-    var addCodexDir: String { t("Add Codex Directory", "添加 Codex 目录") }
-    var addAGYDir: String { t("Add AGY Directory", "添加 AGY 目录") }
+    var sourcesSectionTitle: String { t("Accounts & Local Directories (Claude / Codex / OpenCode / AGY / Cursor)", "账号与本地目录（Claude / Codex / OpenCode / AGY / Cursor）") }
+    var addDirectoryMenu: String { t("Add Directory", "添加目录") }
     var rediscoverButton: String { t("Re-scan Defaults", "重新自动发现") }
     var displayNamePlaceholder: String { t("Display Name", "显示名称") }
     var showInFinderHelp: String { t("Show in Finder", "在 Finder 中打开目录") }
@@ -474,6 +473,8 @@ struct L10n {
             return t("Select a Claude config directory containing projects/ (e.g. ~/.claude-work)", "选择包含 projects/ 的 Claude 配置目录（如 ~/.claude-work）")
         case .codex:
             return t("Select a Codex home directory containing sessions/ (e.g. ~/.codex-work)", "选择包含 sessions/ 的 Codex 目录（如 ~/.codex-work）")
+        case .opencode:
+            return t("Select an opencode data directory containing opencode.db (e.g. ~/.local/share/opencode)", "选择包含 opencode.db 的 opencode 数据目录（如 ~/.local/share/opencode）")
         case .antigravity:
             return t("Select an AGY data directory containing conversations/ (e.g. ~/.gemini/antigravity-work)", "选择包含 conversations/ 的 AGY 数据目录（如 ~/.gemini/antigravity-work）")
         case .cursor:

@@ -44,29 +44,8 @@ struct SettingsView: View {
         return settingsCard(title: t.sourcesSectionTitle) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    Button {
-                        store.addCustomSource(provider: .claude)
-                    } label: {
-                        Label(t.addClaudeDir, systemImage: "plus")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                    Button {
-                        store.addCustomSource(provider: .codex)
-                    } label: {
-                        Label(t.addCodexDir, systemImage: "plus")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                    Button {
-                        store.addCustomSource(provider: .antigravity)
-                    } label: {
-                        Label(t.addAGYDir, systemImage: "plus")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    AddDirectoryMenu(store: store)
+                        .controlSize(.small)
 
                     Button {
                         store.rediscoverSources()

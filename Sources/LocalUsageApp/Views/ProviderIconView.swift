@@ -1,7 +1,7 @@
 import SwiftUI
 import LocalUsageCore
 
-/// Pure-vector brand icons for Claude, OpenAI Codex, Antigravity (AGY), and Cursor.
+/// Pure-vector brand icons for Claude, OpenAI Codex, opencode, Antigravity (AGY), and Cursor.
 /// All marks share a normalized 100×100 coordinate grid (~80% optical height) so they
 /// align uniformly across the sidebar, cards, settings, and menu bar popover.
 struct ProviderIconView: View {
@@ -29,6 +29,8 @@ struct ProviderIconView: View {
         case .codex:
             OpenAIMarkShape()
                 .fill(BrandPalette.textPrimary, style: FillStyle(eoFill: true))
+        case .opencode:
+            OpenCodeMark()
         case .antigravity:
             antigravityIcon
         case .cursor:
@@ -108,6 +110,40 @@ struct IconCoordSpace {
 
     func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
         CGPoint(x: originX + x * scale, y: originY + y * scale)
+    }
+
+    func rect(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+        CGRect(origin: pt(x, y), size: CGSize(width: width * scale, height: height * scale))
+    }
+}
+
+// MARK: - opencode Mark
+
+/// opencode's upright frame with its lower half filled in a lighter tone.
+private struct OpenCodeMark: View {
+    var body: some View {
+        ZStack {
+            OpenCodeFrameShape()
+                .fill(BrandPalette.textPrimary, style: FillStyle(eoFill: true))
+            OpenCodeCoreShape()
+                .fill(BrandPalette.textPrimary.opacity(0.35))
+        }
+    }
+}
+
+private struct OpenCodeFrameShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let c = IconCoordSpace(in: rect)
+        var p = Path()
+        p.addRect(c.rect(18, 10, 64, 80))
+        p.addRect(c.rect(34, 26, 32, 48))
+        return p
+    }
+}
+
+private struct OpenCodeCoreShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(IconCoordSpace(in: rect).rect(34, 42, 32, 32))
     }
 }
 

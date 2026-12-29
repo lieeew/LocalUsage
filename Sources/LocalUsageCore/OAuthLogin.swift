@@ -16,7 +16,7 @@ extension ProviderKind {
         switch self {
         case .claude: ClaudeAccountQuota.self
         case .antigravity: AntigravityAccountQuota.self
-        case .codex, .cursor: nil
+        case .codex, .opencode, .cursor: nil
         }
     }
 

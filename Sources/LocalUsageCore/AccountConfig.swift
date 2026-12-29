@@ -109,7 +109,18 @@ public enum AccountConfigManager {
         // 2. OpenAI Codex directories: ~/.codex, ~/.codex-*
         appendHomeAccounts(provider: .codex, base: ".codex", logFolder: "sessions")
 
-        // 3. Antigravity / AGY directories under ~/.gemini/antigravity*
+        // 3. opencode data directory
+        let openCodeDir = homeDirectory.appendingPathComponent(".local/share/opencode")
+        if !OpenCodeScanner.databases(in: openCodeDir).isEmpty {
+            appendUnique(TrackedSource(
+                id: "opencode:default",
+                provider: .opencode,
+                displayName: "OpenCode",
+                path: openCodeDir.path
+            ))
+        }
+
+        // 4. Antigravity / AGY directories under ~/.gemini/antigravity*
         let geminiDir = homeDirectory.appendingPathComponent(".gemini")
         if let geminiEntries = try? fm.contentsOfDirectory(at: geminiDir, includingPropertiesForKeys: [.isDirectoryKey], options: []) {
             let agyDirs = geminiEntries
@@ -139,7 +150,7 @@ public enum AccountConfigManager {
             }
         }
 
-        // 4. Cursor standard local directory
+        // 5. Cursor standard local directory
         let cursorDir = homeDirectory.appendingPathComponent(".cursor")
         let cursorStateDB = homeDirectory.appendingPathComponent("Library/Application Support/Cursor/User/globalStorage/state.vscdb")
         if fm.fileExists(atPath: cursorDir.path) || fm.fileExists(atPath: cursorStateDB.path) {

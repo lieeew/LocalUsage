@@ -75,9 +75,9 @@ public final class UsageCacheStore: @unchecked Sendable {
             filePath: String,
             fileSize: UInt64,
             mtimeUs: Int64,
-            inode: UInt64,
-            parsedOffset: UInt64,
-            tailHash: UInt64,
+            inode: UInt64 = 0,
+            parsedOffset: UInt64 = 0,
+            tailHash: UInt64 = 0,
             entries: [CachedLogEntry]
         ) {
             self.filePath = filePath
@@ -531,9 +531,9 @@ public final class UsageCacheStore: @unchecked Sendable {
         return sqlite3_step(stmt) == SQLITE_ROW
     }
 
-    // MARK: - JSONL Log Persistence (Claude & Codex)
+    // MARK: - Log Persistence (Claude, Codex & opencode)
 
-    // Both providers share `claude_entries`: it keeps its original name because changing the schema
+    // These providers share `claude_entries`: it keeps its original name because changing the schema
     // version rebuilds the database and would drop usage archived from deleted logs.
 
     public func upsertLogUpdates(

@@ -54,6 +54,7 @@ struct DashboardWindowView: View {
 
             sidebarProviderSection(.claude, header: t.sidebarClaudeAccounts)
             sidebarProviderSection(.codex, header: t.sidebarCodex)
+            sidebarProviderSection(.opencode, header: t.sidebarOpenCode)
             sidebarProviderSection(.antigravity, header: t.sidebarAntigravity)
             sidebarProviderSection(.cursor, header: t.sidebarCursor)
 
@@ -217,9 +218,7 @@ struct DashboardWindowView: View {
                 Button(t.rediscoverButton) { store.rediscoverSources() }
                     .buttonStyle(.borderedProminent)
                     .tint(BrandPalette.overviewTeal)
-                Button(t.addClaudeDir) { store.addCustomSource(provider: .claude) }
-                Button(t.addCodexDir) { store.addCustomSource(provider: .codex) }
-                Button(t.addAGYDir) { store.addCustomSource(provider: .antigravity) }
+                AddDirectoryMenu(store: store)
             }
         }
     }

@@ -20,46 +20,18 @@ public final class CodexScanner: Sendable {
     ) -> SourceUsageSnapshot {
         let started = Date()
         let since = DateUtils.startOfLocalDay(daysAgo: max(1, daysBack), from: now)
-        let dayKey = DateUtils.localDayKey(from: now)
-        let timezoneId = TimeZone.current.identifier
         let directories = Self.logDirectories(in: source.path)
-        let warning: SourceWarning? = directories.isEmpty ? .missingSessionsDirectory : nil
-
         let hasNewData = syncLogs(in: directories, sourceId: source.id, since: since)
-
-        if !hasNewData,
-           var cached = cacheStore.loadCachedSnapshot(
-               sourceId: source.id,
-               daysBack: daysBack,
-               pricingFingerprint: pricing.fingerprint,
-               timezoneId: timezoneId,
-               dayKey: dayKey
-           ),
-           cached.warning == warning {
-            cached.source = source
-            cached.scannedAt = Date()
-            cached.scanDurationMs = DateUtils.elapsedMs(since: started)
-            return cached
-        }
-
-        let entries = cacheStore.loadLogEntries(sourceId: source.id, sinceMs: UsageCacheStore.timestampMs(from: since))
-        let snapshot = SourceUsageSnapshot(
-            source: source,
-            accuracy: .exactLocalLog,
-            dailyByDate: Self.aggregate(entries, pricing: pricing),
-            recordedLimits: loadLimits(sourceId: source.id),
-            scannedAt: Date(),
-            scanDurationMs: DateUtils.elapsedMs(since: started),
-            warning: warning
-        )
-        cacheStore.saveSnapshot(
-            snapshot,
+        return cacheStore.logSnapshot(
+            for: source,
             daysBack: daysBack,
-            pricingFingerprint: pricing.fingerprint,
-            timezoneId: timezoneId,
-            dayKey: dayKey
+            pricing: pricing,
+            now: now,
+            started: started,
+            hasNewData: hasNewData,
+            warning: directories.isEmpty ? .missingSessionsDirectory : nil,
+            recordedLimits: loadLimits(sourceId: source.id)
         )
-        return snapshot
     }
 
     // MARK: - Incremental Sync
@@ -86,9 +58,6 @@ public final class CodexScanner: Sendable {
                 filePath: path,
                 fileSize: file.size,
                 mtimeUs: mtimeUs,
-                inode: 0,
-                parsedOffset: 0,
-                tailHash: 0,
                 entries: log.entries
             ))
         }
@@ -126,34 +95,5 @@ public final class CodexScanner: Sendable {
         return logDirectories
             .map { home.appendingPathComponent($0) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
-    }
-
-    // MARK: - Aggregation
-
-    /// Counts every response once. Archiving a session moves its file, so the same response is then
-    /// indexed under both the old (missing) and the new path.
-    private static func aggregate(
-        _ entries: [UsageCacheStore.CachedLogEntry],
-        pricing: PricingCatalog
-    ) -> [String: DailyUsageRecord] {
-        var byDate: [String: DailyUsageRecord] = [:]
-        var dayKeys = DayKeyCache()
-        var seenKeys = Set<String>()
-
-        for entry in entries where entry.tokens.total > 0 {
-            if let key = entry.messageId, !seenKeys.insert(key).inserted { continue }
-            let day = dayKeys.key(for: Date(timeIntervalSince1970: TimeInterval(entry.timestampMs) / 1000))
-            byDate[day, default: DailyUsageRecord(date: day)].record(
-                model: entry.model ?? ModelUsageRecord.unattributedModel,
-                tokens: entry.tokens,
-                cost: entry.model.flatMap { cost(model: $0, tokens: entry.tokens, pricing: pricing) }
-            )
-        }
-        return byDate
-    }
-
-    /// Priority-tier ("fast") requests are priced through the catalog's `-fast` variants.
-    private static func cost(model: String, tokens: TokenUsage, pricing: PricingCatalog) -> Double? {
-        pricing.estimatedCostDollars(model: tokens.isFast ? "\(model)-fast" : model, tokens: tokens)
     }
 }

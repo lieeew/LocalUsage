@@ -8,7 +8,7 @@
   <img src="docs/assets/hero-banner.jpg" alt="LocalUsage — Offline-First Native macOS AI Usage Tracker" width="100%" />
 </p>
 
-A lightweight, **offline-first** native macOS SwiftUI desktop app for tracking local AI usage across **Claude (multi-account)**, **OpenAI Codex (multi-directory)**, **Antigravity / AGY (multi-directory / multi-account)**, and **Cursor** — inspired by [OpenUsage](https://github.com/robinebers/openusage).
+A lightweight, **offline-first** native macOS SwiftUI desktop app for tracking local AI usage across **Claude (multi-account)**, **OpenAI Codex (multi-directory)**, **OpenCode**, **Antigravity / AGY (multi-directory / multi-account)**, and **Cursor** — inspired by [OpenUsage](https://github.com/robinebers/openusage).
 
 All usage analytics run locally from read-only files — with optional read-only Claude & AGY 5-hour / weekly limit display (zero OAuth token refresh or Keychain writes), a tear-off Daily Report, a lightweight menu bar panel, and zero Electron/WebView overhead.
 
@@ -80,6 +80,10 @@ Live **English / 中文** language switching, **Follow System / Light / Dark** a
   - Auto-discovers `~/.codex` and `~/.codex-*`, reading the session logs written by the Codex CLI, IDE extension, and desktop app (including archived sessions), with uncached input, cache read/write, and output tokens per model.
   - Deduplicates by response ID, so archiving or moving a session never counts it twice; supports older logs that only contain `token_count` events; prices Priority (Fast) requests at the fast rate.
   - Shows 5-hour / weekly limits from the latest record in Codex's own local logs, with the time it was recorded — no sign-in or network request.
+- **OpenCode**:
+  - Auto-discovers `~/.local/share/opencode`, reading only the token, cost, and model fields of the responses in `opencode*.db` (both the opencode 1.x and 2.x tables), with reasoning tokens counted as output.
+  - Counts forked and migrated responses once, keeps the usage of sessions later deleted in opencode, and skips `claude-agent` responses because Claude's own logs already contain them.
+  - Uses the cost opencode recorded; subscription usage recorded as $0 is estimated from the pricing catalog like Claude and Codex, while `-free` models stay at $0.
 - **Antigravity / AGY (Multi-Directory / Multi-Account)**:
   - Auto-discovers `~/.gemini/antigravity*` directories containing `conversations/*.db` (`antigravity`, `antigravity-cli`, `antigravity-ide`) and lets you add arbitrary custom directories in Settings.
   - WAL-safe read-only SQLite scanning with protobuf decoding for both legacy embedded timestamps and newer `steps.metadata` UUID-linked timestamps, plus read-only Gemini 5-hour / weekly & Argon weekly limit tracking.
@@ -127,6 +131,7 @@ Pushing code changes to `main` automatically runs tests, increments the semantic
 | :--- | :--- |
 | Claude | `~/.claude/projects/**/*.jsonl`, `~/.claude-*/projects/**/*.jsonl`, `~/.config/claude/projects/**/*.jsonl` |
 | OpenAI Codex | `~/.codex/{sessions,archived_sessions}/**/*.jsonl`, `~/.codex-*/{sessions,archived_sessions}/**/*.jsonl` |
+| OpenCode | `~/.local/share/opencode/opencode*.db` |
 | Antigravity (AGY) | `~/.gemini/antigravity*/conversations/*.db` (plus custom directories in Settings) |
 | Cursor | `~/.cursor/projects/*/agent-transcripts/**/*.jsonl`, `~/.cursor/ai-tracking/ai-code-tracking.db`, `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` (`ItemTable` only) |
 

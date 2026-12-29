@@ -8,7 +8,7 @@
   <img src="docs/assets/hero-banner.jpg" alt="LocalUsage — 离线优先的原生 macOS AI 用量追踪工具" width="100%" />
 </p>
 
-一款轻量级、**离线优先**的原生 macOS SwiftUI 桌面应用，用于统计本机 **Claude（多账号）**、**OpenAI Codex（多目录）**、**Antigravity / AGY（多目录 / 多账号）** 与 **Cursor** 的 AI 用量与预估费用 —— 灵感来自 [OpenUsage](https://github.com/robinebers/openusage)。
+一款轻量级、**离线优先**的原生 macOS SwiftUI 桌面应用，用于统计本机 **Claude（多账号）**、**OpenAI Codex（多目录）**、**OpenCode**、**Antigravity / AGY（多目录 / 多账号）** 与 **Cursor** 的 AI 用量与预估费用 —— 灵感来自 [OpenUsage](https://github.com/robinebers/openusage)。
 
 全部用量统计均在本机只读扫描完成——同时支持只读查看 Claude 与 AGY 的 5 小时 / 周限额（绝不刷新 OAuth Token、绝不修改钥匙串）、可撕页每日用量日报与轻量级菜单栏面板，无 Electron / WebView 内存开销。
 
@@ -80,6 +80,10 @@
   - 自动发现 `~/.codex` 与 `~/.codex-*`，读取 Codex CLI、IDE 插件与桌面端写入的会话日志（含已归档会话），按模型统计未缓存输入、缓存读写与输出 Token。
   - 按响应 ID 去重，会话归档或移动后不会重复计数；兼容仅含 `token_count` 事件的旧版日志；Priority（Fast）请求按 Fast 单价估算。
   - 5 小时 / 周限额直接取自 Codex 写入本地日志的最新记录，无需登录与联网，并标注记录时间。
+- **OpenCode**：
+  - 自动发现 `~/.local/share/opencode`，只读取 `opencode*.db` 中各条回复的 Token、费用与模型字段（兼容 opencode 1.x 与 2.x 的数据表），推理 Token 计入输出。
+  - 会话分叉或数据迁移产生的副本只计一次；在 opencode 中删除会话后仍保留其用量；`claude-agent` 的回复已写入 Claude 自身日志，因此跳过以免重复计数。
+  - 优先采用 opencode 记录的费用；订阅用量记录为 $0，与 Claude、Codex 一样按价格表估算；`-free` 免费模型保持 $0。
 - **Antigravity / AGY（多目录 / 多账号）**：
   - 自动发现 `~/.gemini/antigravity*` 下包含 `conversations/*.db` 的目录（`antigravity`、`antigravity-cli`、`antigravity-ide`），并支持在设置中添加任意自定义目录。
   - WAL 安全的只读 SQLite 扫描，兼容旧版内嵌时间戳与新版 `steps.metadata` UUID 关联时间戳的 Protobuf 解码，并支持只读查看 Gemini 5 小时 / 周限额与 Argon 周限额。
@@ -127,6 +131,7 @@ python3 scripts/sync-pricing.py
 | :--- | :--- |
 | Claude | `~/.claude/projects/**/*.jsonl`, `~/.claude-*/projects/**/*.jsonl`, `~/.config/claude/projects/**/*.jsonl` |
 | OpenAI Codex | `~/.codex/{sessions,archived_sessions}/**/*.jsonl`, `~/.codex-*/{sessions,archived_sessions}/**/*.jsonl` |
+| OpenCode | `~/.local/share/opencode/opencode*.db` |
 | Antigravity (AGY) | `~/.gemini/antigravity*/conversations/*.db`（以及设置中添加的自定义目录） |
 | Cursor | `~/.cursor/projects/*/agent-transcripts/**/*.jsonl`, `~/.cursor/ai-tracking/ai-code-tracking.db`, `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb`（仅读取 `ItemTable`） |
 

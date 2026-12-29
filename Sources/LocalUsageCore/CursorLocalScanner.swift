@@ -549,7 +549,7 @@ public final class CursorLocalScanner: @unchecked Sendable {
 
     private func readAITrackingDB(at url: URL, since: Date) -> TrackingResult {
         guard FileManager.default.fileExists(atPath: url.path),
-              let db = openReadOnly(at: url)
+              let db = ReadOnlySQLite.open(at: url)
         else { return TrackingResult() }
         defer { sqlite3_close(db) }
 
@@ -640,7 +640,7 @@ public final class CursorLocalScanner: @unchecked Sendable {
 
     private func readDailyAcceptedLines(from stateDB: URL, sinceDayKey: String) -> [CursorDailyLines] {
         guard FileManager.default.fileExists(atPath: stateDB.path),
-              let db = openReadOnlyImmutable(at: stateDB)
+              let db = ReadOnlySQLite.openImmutable(at: stateDB)
         else { return [] }
         defer { sqlite3_close(db) }
 
@@ -673,30 +673,6 @@ public final class CursorLocalScanner: @unchecked Sendable {
             )
         }
         return byDate.values.sorted { $0.date < $1.date }
-    }
-
-    private func openReadOnly(at url: URL) -> OpaquePointer? {
-        var db: OpaquePointer?
-        if sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK {
-            sqlite3_busy_timeout(db, 150)
-            return db
-        }
-        if let db { sqlite3_close(db) }
-        return openReadOnlyImmutable(at: url)
-    }
-
-    private func openReadOnlyImmutable(at url: URL) -> OpaquePointer? {
-        var db: OpaquePointer?
-        let encoded = url.path
-            .replacingOccurrences(of: "%", with: "%25")
-            .replacingOccurrences(of: " ", with: "%20")
-            .replacingOccurrences(of: "?", with: "%3F")
-        let uri = "file:\(encoded)?mode=ro&immutable=1"
-        if sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK {
-            return db
-        }
-        if let db { sqlite3_close(db) }
-        return nil
     }
 
     private func columnString(_ stmt: OpaquePointer, _ idx: Int32) -> String? {

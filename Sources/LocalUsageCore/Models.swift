@@ -3,6 +3,7 @@ import Foundation
 public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case claude
     case codex
+    case opencode
     case antigravity
     case cursor
 
@@ -12,6 +13,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
         switch self {
         case .claude: return "Claude"
         case .codex: return "OpenAI Codex"
+        case .opencode: return "OpenCode"
         case .antigravity: return "Antigravity"
         case .cursor: return "Cursor"
         }
@@ -21,6 +23,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
         switch self {
         case .claude: return "Claude"
         case .codex: return "Codex"
+        case .opencode: return "OpenCode"
         case .antigravity: return "AGY"
         case .cursor: return "Cursor"
         }
@@ -395,6 +398,7 @@ public enum SourceWarning: Codable, Hashable, Sendable {
     case missingProjectsDirectory
     case missingSessionsDirectory
     case missingConversationsDirectory
+    case missingOpenCodeDatabase
     case custom(String)
 
     public func message(language: AppLanguage) -> String {
@@ -411,6 +415,10 @@ public enum SourceWarning: Codable, Hashable, Sendable {
             return "未找到 conversations 数据库目录"
         case (.missingConversationsDirectory, .en):
             return "conversations database directory not found"
+        case (.missingOpenCodeDatabase, .zhHans):
+            return "未找到 opencode.db 数据库"
+        case (.missingOpenCodeDatabase, .en):
+            return "opencode.db database not found"
         case (.custom(let text), _):
             return text
         }
