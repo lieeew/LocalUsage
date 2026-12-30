@@ -124,6 +124,10 @@ struct PricingAndAggregatorTests {
         #expect(abs(summary.windowCostUSD - 10.0) < 0.0001)
         #expect(abs((summary.dailyPoints.last?.cumulativeCostUSD ?? 0) - 10.0) < 0.0001)
         #expect(summary.dailyPoints.last?.cumulativeTokens == 6500)
+        #expect(summary.dailyPoint(daysAgo: 0)?.tokens == 0)
+        #expect(summary.dailyPoint(daysAgo: 1)?.date == dayMinus1)
+        #expect(summary.dailyPoint(daysAgo: 2)?.date == dayMinus2)
+        #expect(summary.dailyPoint(daysAgo: 30) == nil)
     }
 
     @Test("PricingSyncService merges LiteLLM and models.dev payloads")

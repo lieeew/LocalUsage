@@ -72,6 +72,10 @@ struct MenuBarPanelView: View {
         usesCost ? s.todayCostUSD : Double(s.todayTokens)
     }
 
+    private func dayValue(_ day: DailyChartPoint) -> Double {
+        usesCost ? day.costUSD : Double(day.tokens)
+    }
+
     private func windowValue(_ s: UsageSummaryMetrics) -> Double {
         usesCost ? s.windowCostUSD : Double(s.windowTokens)
     }
@@ -268,17 +272,13 @@ struct MenuBarPanelView: View {
                         .lineLimit(1)
                     Spacer()
                 }
-                MetricRow(
-                    label: t.kpiToday,
-                    fraction: share(todayValue(s), of: todayValue(overall)),
-                    value: s.hasTodayCost ? UsageFormat.cost(s.todayCostUSD) : UsageFormat.compactTokens(s.todayTokens),
-                    secondary: s.hasTodayCost ? UsageFormat.compactTokens(s.todayTokens) : nil
-                )
-                MetricRow(
-                    label: t.metricLast30Days,
+                dayRow(t.kpiToday, daysAgo: 0, summary: s)
+                dayRow(t.metricYesterday, daysAgo: 1, summary: s)
+                usageRow(
+                    t.metricLast30Days,
                     fraction: share(windowValue(s), of: windowValue(overall)),
-                    value: s.hasWindowCost ? UsageFormat.cost(s.windowCostUSD) : UsageFormat.compactTokens(s.windowTokens),
-                    secondary: s.hasWindowCost ? UsageFormat.compactTokens(s.windowTokens) : nil
+                    cost: s.hasWindowCost ? s.windowCostUSD : nil,
+                    tokens: s.windowTokens
                 )
                 MetricRow(
                     label: t.metricRequests,
@@ -297,6 +297,30 @@ struct MenuBarPanelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// One day of a source, with the bar showing its share of all sources on that same day.
+    @ViewBuilder
+    private func dayRow(_ label: String, daysAgo: Int, summary: UsageSummaryMetrics) -> some View {
+        if let day = summary.dailyPoint(daysAgo: daysAgo), let total = overall.dailyPoint(daysAgo: daysAgo) {
+            usageRow(
+                label,
+                fraction: share(dayValue(day), of: dayValue(total)),
+                cost: day.hasCost ? day.costUSD : nil,
+                tokens: day.tokens
+            )
+        }
+    }
+
+    /// Cost with muted tokens when priced (`cost` non-nil), otherwise tokens alone.
+    private func usageRow(_ label: String, fraction: Double, cost: Double?, tokens: Int64) -> some View {
+        let compactTokens = UsageFormat.compactTokens(tokens)
+        return MetricRow(
+            label: label,
+            fraction: fraction,
+            value: cost.map { UsageFormat.cost($0) } ?? compactTokens,
+            secondary: cost == nil ? nil : compactTokens
+        )
     }
 
     // MARK: - Footer

@@ -51,6 +51,12 @@ public struct UsageSummaryMetrics: Hashable, Sendable {
 
     public let dailyPoints: [DailyChartPoint]
     public let modelBreakdown: [ModelUsageRecord]
+
+    /// The day `daysAgo` days before the window's last day (0 = today); nil when outside the window.
+    public func dailyPoint(daysAgo: Int) -> DailyChartPoint? {
+        let index = dailyPoints.count - 1 - daysAgo
+        return dailyPoints.indices.contains(index) ? dailyPoints[index] : nil
+    }
 }
 
 public enum UsageAggregator {
