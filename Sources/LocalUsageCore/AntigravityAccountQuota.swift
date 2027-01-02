@@ -127,6 +127,10 @@ enum AntigravityAccountQuota {
 // MARK: - Sign-in
 
 extension AntigravityAccountQuota: AccountLimitsClient {
+    /// Google has no saved resets.
+    static let resetCreditsInterval: TimeInterval = .infinity
+    static func fetchResetCredits(accessToken: String, now: Date, send: QuotaHTTPSend) async -> [ResetCredit]? { [] }
+
     /// Google "installed application" OAuth client, injected at build time into `Info.plist`
     /// (or overridden via environment variables) rather than hardcoded in source.
     struct OAuthClient: Equatable, Sendable {

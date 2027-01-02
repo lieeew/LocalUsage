@@ -9,6 +9,10 @@ protocol AccountLimitsClient {
     /// Throws `LoginRenewalError`.
     static func renew(_ refreshToken: String, send: QuotaHTTPSend) async throws -> OAuthTokenResponse
     static func fetch(accessToken: String, send: QuotaHTTPSend) async -> FetchedAccountQuota
+    /// How long a read of the saved resets is kept before asking again.
+    static var resetCreditsInterval: TimeInterval { get }
+    /// The account's saved resets, or `nil` when they couldn't be read.
+    static func fetchResetCredits(accessToken: String, now: Date, send: QuotaHTTPSend) async -> [ResetCredit]?
 }
 
 extension ProviderKind {

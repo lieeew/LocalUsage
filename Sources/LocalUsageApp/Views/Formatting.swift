@@ -59,6 +59,10 @@ enum UsageFormat {
         return (Calendar.current.isDateInToday(date) ? clockFormatter : dayClockFormatter).string(from: date)
     }
 
+    static func dayClock(_ date: Date) -> String {
+        dayClockFormatter.string(from: date)
+    }
+
     private static let clockFormatter: DateFormatter = {
         let df = DateFormatter()
         df.dateFormat = "HH:mm"

@@ -5,13 +5,7 @@ enum ClaudeAccountQuota {
     static let userAgent = "claude-cli/2.1.294 (external, cli)"
 
     static func fetch(accessToken: String, send: QuotaHTTPSend) async -> FetchedAccountQuota {
-        var request = URLRequest(url: usageURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
-        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        guard let response = try? await send(request) else {
+        guard let response = try? await send(request(usageURL, accessToken: accessToken)) else {
             return FetchedAccountQuota(windows: [], note: .requestFailed)
         }
         if response.statusCode == 401 || response.statusCode == 403 {
@@ -21,6 +15,15 @@ enum ClaudeAccountQuota {
             return FetchedAccountQuota(windows: [], note: .requestFailed)
         }
         return FetchedAccountQuota(windows: parseUsage(response.body), note: nil)
+    }
+
+    private static func request(_ url: URL, accessToken: String) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        return request
     }
 
     static func parseUsage(_ data: Data) -> [QuotaWindow] {
@@ -61,6 +64,36 @@ enum ClaudeAccountQuota {
             usedFraction: fraction,
             resetsAt: QuotaJSON.isoDate(object["resets_at"])
         ))
+    }
+}
+
+// MARK: - Saved resets
+
+extension ClaudeAccountQuota {
+    /// The usage read, asking for the saved resets too; the plain one leaves them out.
+    static let resetCreditsURL = URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1")!
+    /// Anthropic answers 429 when this variant is polled like the plain one.
+    static let resetCreditsInterval: TimeInterval = 60 * 60
+
+    static func fetchResetCredits(accessToken: String, now: Date, send: QuotaHTTPSend) async -> [ResetCredit]? {
+        guard let response = try? await send(request(resetCreditsURL, accessToken: accessToken)),
+              (200...299).contains(response.statusCode)
+        else { return nil }
+        return parseResetCredits(response.body, now: now)
+    }
+
+    static func parseResetCredits(_ data: Data, now: Date) -> [ResetCredit]? {
+        guard let status = QuotaJSON.object(data)?["cedar_ember"] as? [String: Any],
+              let eligible = status["eligible"] as? Bool
+        else { return nil }
+        guard eligible, let grants = status["grants"] as? [[String: Any]] else { return [] }
+        return grants.compactMap { grant in
+            guard let left = grant["resets_left"] as? Int,
+                  grant["paused"] as? Bool != true,
+                  QuotaJSON.isoDate(grant["starts_at"]).map({ $0 <= now }) ?? true
+            else { return nil }
+            return ResetCredit(count: left, expiresAt: QuotaJSON.isoDate(grant["ends_at"]))
+        }.groupedByExpiry()
     }
 }
 

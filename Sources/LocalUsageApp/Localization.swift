@@ -326,6 +326,16 @@ struct L10n {
         language == .zhHans ? "\(interval)后重置" : "Resets in \(interval)"
     }
 
+    var resetCreditsTitle: String { t("Saved resets", "重置卡") }
+
+    func resetCreditsCount(_ count: Int) -> String {
+        t("\(count) available", "\(count) 张可用")
+    }
+
+    func resetCreditsExpiry(count: Int, date: String, interval: String) -> String {
+        t("\(count) expires \(date) (in \(interval))", "\(count) 张 \(date) 到期（还剩 \(interval)）")
+    }
+
     /// `6d 0h` once a full day remains, otherwise `3h 5m`.
     func quotaResetInterval(until date: Date, now: Date = Date()) -> String {
         let minutes = max(0, Int(date.timeIntervalSince(now) / 60))

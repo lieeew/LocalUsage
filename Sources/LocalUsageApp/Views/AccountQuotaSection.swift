@@ -41,6 +41,9 @@ private struct AccountQuotaSection: View {
                 noteLabel(t.quotaNote(note))
             }
             QuotaWindowList(windows: quota.windows, tint: BrandPalette.color(for: source.provider), embedded: embedded)
+            if embedded, !quota.resetCredits.isEmpty {
+                ResetCreditsList(credits: quota.resetCredits)
+            }
             AccountLoginControl(store: store, source: source)
         }
     }
@@ -126,6 +129,47 @@ private struct QuotaWindowList: View {
         remaining <= 0.2
             ? Color(red: 0.90, green: 0.33, blue: 0.28)
             : Color(red: 0.30, green: 0.69, blue: 0.40)
+    }
+}
+
+/// How many saved resets an account has and when they expire. Shown in the menu bar only, and only
+/// while there are any.
+private struct ResetCreditsList: View {
+    let credits: [ResetCredit]
+
+    @Environment(\.appLanguage) private var language
+
+    private var t: L10n { L10n(language) }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let usable = credits.unexpired(at: context.date)
+            if !usable.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Label(t.resetCreditsTitle, systemImage: "arrow.counterclockwise.circle")
+                            .foregroundStyle(BrandPalette.ink(0.78))
+                        Spacer(minLength: 8)
+                        Text(t.resetCreditsCount(usable.reduce(0) { $0 + $1.count }))
+                            .fontWeight(.medium)
+                            .foregroundStyle(BrandPalette.textPrimary)
+                    }
+                    .font(.system(size: 11.5).monospacedDigit())
+                    ForEach(usable, id: \.self) { credit in
+                        if let expiresAt = credit.expiresAt {
+                            Text(t.resetCreditsExpiry(
+                                count: credit.count,
+                                date: UsageFormat.dayClock(expiresAt),
+                                interval: t.quotaResetInterval(until: expiresAt, now: context.date)
+                            ))
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(BrandPalette.labelMuted)
+                            .lineLimit(1)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

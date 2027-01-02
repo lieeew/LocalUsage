@@ -53,6 +53,29 @@ struct CodexAccountQuotaTests {
         #expect(CodexAccountQuota.parseUsage(Data("<html>".utf8)) == nil)
     }
 
+    @Test("Saved resets are grouped by expiry, with the unlisted rest of the total")
+    func readsResetCredits() async {
+        let requests = Requests()
+        let inventory = """
+        {"available_count":4,"credits":[
+          {"id":"1","status":"available","expires_at":"2027-02-20T00:00:00Z"},
+          {"id":"2","status":"available","expires_at":"2027-02-01T00:00:00.123456Z"},
+          {"id":"3","status":"available","expires_at":"2027-02-20T00:00:00Z"},
+          {"id":"4","status":"redeemed","expires_at":"2027-02-01T00:00:00Z"}]}
+        """
+        let credits = await CodexAccountQuota.fetchResetCredits(accessToken: Self.accessToken, now: Date()) {
+            await requests.answer($0, with: inventory)
+        }
+        #expect(credits?.map(\.count) == [1, 2, 1])
+        #expect(credits?.map { $0.expiresAt == nil } == [false, false, true])
+        let request = await requests.all.first
+        #expect(request?.url == CodexAccountQuota.resetCreditsURL)
+        #expect(request?.value(forHTTPHeaderField: "ChatGPT-Account-Id") == "acc-1")
+
+        #expect(CodexAccountQuota.parseResetCredits(Data(#"{"available_count":0,"credits":[]}"#.utf8)) == [])
+        #expect(CodexAccountQuota.parseResetCredits(Data("<html>".utf8)) == nil)
+    }
+
     @Test("Only a 401 ends the sign-in", arguments: [(401, AccountQuotaNote.expired), (403, .requestFailed), (500, .requestFailed)])
     func failures(status: Int, note: AccountQuotaNote) async {
         let requests = Requests()

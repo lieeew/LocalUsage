@@ -64,6 +64,7 @@ Live **English / 中文** language switching, **Follow System / Light / Dark** a
 - **Offline-First Local Scanning**: Pure read-only scanning of local JSONL logs and SQLite databases using system `libsqlite3` + SwiftUI + Swift Charts. Zero third-party dependencies, zero telemetry.
 - **Account Limits (Claude, OpenAI Codex & Antigravity / AGY)**:
   - Displays remaining-percentage bars and live reset countdowns in both Account Detail views and Menu Bar All Sources cards (Claude 5-hour, Weekly, Sonnet/model-scoped weekly; Codex 5-hour, Weekly; AGY Gemini 5-hour, Gemini weekly, Argon weekly).
+  - Menu Bar All Sources cards also list the saved limit resets OpenAI and Anthropic hand out: how many a signed-in account has and when each expires. Display only — LocalUsage never redeems one. Claude's are checked at most once an hour.
   - Strictly read-only credential access via `/usr/bin/security` and local token files — never refreshes or rotates OAuth tokens and never writes back to macOS Keychain or `.credentials.json`.
   - Protected by a built-in US-IP region gate (`cloudflare.com/cdn-cgi/trace`, with fallback to `ipinfo.io` and `api.country.is`): skips quota requests automatically with a clear notice when the public IP is outside the United States or cannot be verified.
 - **Daily Usage Report & Scheduled Notification**:

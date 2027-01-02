@@ -90,6 +90,13 @@ actor AccountSessions {
     private let store: AccountLoginStore
     private let renew: LoginRenew
     private var inFlight: [String: Task<AccountTokenOutcome, Never>] = [:]
+    private var resetCreditReads: [String: ResetCreditRead] = [:]
+
+    private struct ResetCreditRead {
+        var email: String?
+        var at: Date
+        var credits: [ResetCredit]
+    }
 
     init(store: AccountLoginStore, renew: @escaping LoginRenew) {
         self.store = store
@@ -102,24 +109,52 @@ actor AccountSessions {
         for source: TrackedSource,
         client: AccountLimitsClient.Type,
         now: Date,
-        read: @Sendable (String) async -> FetchedAccountQuota
+        send: QuotaHTTPSend
     ) async -> AccountQuota {
         var outcome = await token(for: source, client: client, now: now, forceRenewal: false)
         if case .token(let login) = outcome {
-            let fetched = await read(login.accessToken)
-            guard fetched.note == .expired else { return quota(source, fetched, email: login.email) }
+            let quota = await read(source, client: client, login: login, now: now, send: send)
+            guard quota.note == .expired else { return quota }
             outcome = await token(for: source, client: client, now: now, forceRenewal: true)
         }
         switch outcome {
-        case .token(let login): return quota(source, await read(login.accessToken), email: login.email)
+        case .token(let login): return await read(source, client: client, login: login, now: now, send: send)
         case .signedOut: return AccountQuota(sourceID: source.id, windows: [], note: .signedOut)
         case .expired: return AccountQuota(sourceID: source.id, windows: [], note: .expired)
         case .failed: return AccountQuota(sourceID: source.id, windows: [], note: .requestFailed)
         }
     }
 
-    private func quota(_ source: TrackedSource, _ fetched: FetchedAccountQuota, email: String?) -> AccountQuota {
-        AccountQuota(sourceID: source.id, windows: fetched.windows, note: fetched.note, email: email)
+    private func read(
+        _ source: TrackedSource,
+        client: AccountLimitsClient.Type,
+        login: AccountLogin,
+        now: Date,
+        send: QuotaHTTPSend
+    ) async -> AccountQuota {
+        let fetched = await client.fetch(accessToken: login.accessToken, send: send)
+        var quota = AccountQuota(sourceID: source.id, windows: fetched.windows, note: fetched.note, email: login.email)
+        if fetched.note == nil {
+            quota.resetCredits = await resetCredits(of: source, client: client, login: login, now: now, send: send)
+        }
+        return quota
+    }
+
+    /// Asks at most once per `resetCreditsInterval`. A failed read keeps the last answer and waits just as long.
+    private func resetCredits(
+        of source: TrackedSource,
+        client: AccountLimitsClient.Type,
+        login: AccountLogin,
+        now: Date,
+        send: QuotaHTTPSend
+    ) async -> [ResetCredit] {
+        // A source signed in to another account starts over.
+        let last = resetCreditReads[source.id].flatMap { $0.email == login.email ? $0 : nil }
+        if let last, now.timeIntervalSince(last.at) < client.resetCreditsInterval { return last.credits }
+        let fetched = await client.fetchResetCredits(accessToken: login.accessToken, now: now, send: send)
+        let credits = fetched ?? last?.credits ?? []
+        resetCreditReads[source.id] = ResetCreditRead(email: login.email, at: now, credits: credits)
+        return credits
     }
 
     /// `forceRenewal` is for a token the provider just refused even though it had not expired yet.

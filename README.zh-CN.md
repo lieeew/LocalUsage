@@ -64,6 +64,7 @@
 - **离线优先的本地扫描**：基于系统 `libsqlite3` + SwiftUI + Swift Charts 纯只读扫描本机 JSONL 日志与 SQLite 数据库；零第三方依赖、零遥测上报。
 - **Claude、OpenAI Codex 与 Antigravity (AGY) 限额查看**：
   - 在单账号明细页与菜单栏「全部汇总」卡片中直观展示剩余百分比进度条与实时重置倒计时（支持 Claude 5 小时、周限额、Sonnet/分模型周限额，Codex 5 小时、周限额，以及 AGY Gemini 5 小时、Gemini 周限额、Argon 周限额）。
+  - 菜单栏「全部汇总」卡片还会显示 OpenAI 与 Anthropic 发放的重置卡：已登录账号有几张、各自何时到期。仅展示，LocalUsage 不会替你使用；Claude 的重置卡最多每小时查询一次。
   - 通过 `/usr/bin/security` 与本地凭据文件严格只读读取，绝不刷新或轮换 OAuth Token，绝不回写 macOS 钥匙串或 `.credentials.json`。
   - 内置美国 IP 区域检测（优先 `cloudflare.com/cdn-cgi/trace`，失败自动回退 `ipinfo.io` / `api.country.is`）：当公网 IP 不在美国或检测失败时自动跳过限额请求并给出明确原因。
 - **每日用量日报与定时通知**：

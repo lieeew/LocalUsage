@@ -6,14 +6,7 @@ enum CodexAccountQuota {
     static let userAgent = "codex-cli"
 
     static func fetch(accessToken: String, send: QuotaHTTPSend) async -> FetchedAccountQuota {
-        var request = URLRequest(url: usageURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        if let accountID = TokenClaims(accessToken: accessToken)?.accountID {
-            request.setValue(accountID, forHTTPHeaderField: "ChatGPT-Account-Id")
-        }
-        guard let response = try? await send(request) else {
+        guard let response = try? await send(request(usageURL, accessToken: accessToken)) else {
             return FetchedAccountQuota(windows: [], note: .requestFailed)
         }
         // A 403 comes from the edge in front of the API, not from the sign-in.
@@ -24,6 +17,17 @@ enum CodexAccountQuota {
             return FetchedAccountQuota(windows: [], note: .requestFailed)
         }
         return FetchedAccountQuota(windows: windows, note: nil)
+    }
+
+    private static func request(_ url: URL, accessToken: String) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let accountID = TokenClaims(accessToken: accessToken)?.accountID {
+            request.setValue(accountID, forHTTPHeaderField: "ChatGPT-Account-Id")
+        }
+        return request
     }
 
     /// The account-wide windows; which ones exist depends on the plan (Free has a single 30-day one).
@@ -50,6 +54,41 @@ enum CodexAccountQuota {
             let used_percent: Double
             let limit_window_seconds: Int
             let reset_at: Double?
+        }
+    }
+}
+
+// MARK: - Saved resets
+
+extension CodexAccountQuota {
+    static let resetCreditsURL = URL(string: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")!
+    /// Read along with every limits read.
+    static let resetCreditsInterval: TimeInterval = 0
+
+    static func fetchResetCredits(accessToken: String, now: Date, send: QuotaHTTPSend) async -> [ResetCredit]? {
+        guard let response = try? await send(request(resetCreditsURL, accessToken: accessToken)),
+              (200...299).contains(response.statusCode)
+        else { return nil }
+        return parseResetCredits(response.body)
+    }
+
+    /// `available_count` is the real total; OpenAI may list only some of the resets with their expiry.
+    static func parseResetCredits(_ data: Data) -> [ResetCredit]? {
+        guard let inventory = try? JSONDecoder().decode(ResetInventory.self, from: data) else { return nil }
+        let listed = (inventory.credits ?? [])
+            .filter { $0.status == nil || $0.status == "available" }
+            .map { ResetCredit(count: 1, expiresAt: QuotaJSON.isoDate($0.expires_at)) }
+        let unlisted = ResetCredit(count: max(0, inventory.available_count - listed.count), expiresAt: nil)
+        return (listed + [unlisted]).groupedByExpiry()
+    }
+
+    private struct ResetInventory: Decodable {
+        let available_count: Int
+        let credits: [Credit]?
+
+        struct Credit: Decodable {
+            let status: String?
+            let expires_at: String?
         }
     }
 }

@@ -51,16 +51,24 @@ public struct AccountQuota: Equatable, Sendable, Identifiable {
     public var note: AccountQuotaNote?
     /// The LocalUsage sign-in's account, when there is one.
     public var email: String?
+    public var resetCredits: [ResetCredit]
 
     public var id: String { sourceID }
 
     public var isSignedIn: Bool { note != .signedOut }
 
-    public init(sourceID: String, windows: [QuotaWindow], note: AccountQuotaNote?, email: String? = nil) {
+    public init(
+        sourceID: String,
+        windows: [QuotaWindow],
+        note: AccountQuotaNote?,
+        email: String? = nil,
+        resetCredits: [ResetCredit] = []
+    ) {
         self.sourceID = sourceID
         self.windows = windows
         self.note = note
         self.email = email
+        self.resetCredits = resetCredits
     }
 }
 
@@ -121,9 +129,7 @@ public enum AccountQuotaLoader {
         let quotas = await withTaskGroup(of: AccountQuota.self) { group in
             for (source, client) in targets {
                 group.addTask {
-                    await sessions.quota(for: source, client: client, now: now) { token in
-                        await client.fetch(accessToken: token, send: send)
-                    }
+                    await sessions.quota(for: source, client: client, now: now, send: send)
                 }
             }
             var collected: [AccountQuota] = []

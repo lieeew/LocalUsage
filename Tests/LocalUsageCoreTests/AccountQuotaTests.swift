@@ -176,7 +176,8 @@ struct AccountQuotaTests {
         #expect(calls.map(\.url) == [
             QuotaRegionGate.cloudflareTraceURL.absoluteString,
             QuotaRegionGate.ipinfoURL.absoluteString,
-            ClaudeAccountQuota.usageURL.absoluteString
+            ClaudeAccountQuota.usageURL.absoluteString,
+            ClaudeAccountQuota.resetCreditsURL.absoluteString
         ])
     }
 
@@ -531,6 +532,70 @@ struct AccountQuotaTests {
         let ultraWindows = ClaudeAccountQuota.parseUsage(ultra)
         #expect(ultraWindows.map(\.id) == ["seven_day"])
         #expect(ultraWindows.first?.usedFraction == 1)
+    }
+
+    @Test("Claude's saved resets count what is left of each running grant, soonest expiry first")
+    func parsesClaudeResetCredits() {
+        let body = Data("""
+        {"cedar_ember":{"eligible":true,"grants":[
+          {"id":"a","resets_left":2,"starts_at":"2027-01-01T00:00:00Z","ends_at":"2027-02-20T00:00:00+00:00","paused":false},
+          {"id":"b","resets_left":1,"starts_at":null,"ends_at":"2027-02-01T00:00:00Z","usable_now":false},
+          {"id":"open-ended","resets_left":1,"ends_at":null},
+          {"id":"spent","resets_left":0,"ends_at":"2027-02-01T00:00:00Z"},
+          {"id":"paused","resets_left":1,"ends_at":"2027-02-01T00:00:00Z","paused":true},
+          {"id":"upcoming","resets_left":1,"starts_at":"2027-01-20T00:00:00Z","ends_at":"2027-02-01T00:00:00Z"}]}}
+        """.utf8)
+        let february = DateUtils.parseISOTimestamp("2027-02-01T00:00:00Z")!
+        let credits = ClaudeAccountQuota.parseResetCredits(body, now: now)
+        #expect(credits == [
+            ResetCredit(count: 1, expiresAt: february),
+            ResetCredit(count: 2, expiresAt: DateUtils.parseISOTimestamp("2027-02-20T00:00:00Z")),
+            ResetCredit(count: 1, expiresAt: nil)
+        ])
+        #expect(credits?.unexpired(at: february).map(\.count) == [2, 1])
+
+        let ineligible = #"{"cedar_ember":{"eligible":false,"ineligible_reason":"no_grant"}}"#
+        #expect(ClaudeAccountQuota.parseResetCredits(Data(ineligible.utf8), now: now) == [])
+        #expect(ClaudeAccountQuota.parseResetCredits(Data(#"{"cedar_ember":null}"#.utf8), now: now) == nil)
+    }
+
+    @Test("Claude's saved resets are asked for hourly, and a failed read keeps the last answer")
+    func throttlesClaudeResetCredits() async {
+        let answers = HTTPLog { call in
+            call.authorization == "Bearer first"
+                ? Self.ok(#"{"cedar_ember":{"eligible":true,"grants":[{"resets_left":1}]}}"#)
+                : QuotaHTTPResponse(statusCode: 429, body: Data())
+        }
+        let usage = unitedStates()
+        let send: QuotaHTTPSend = { request in
+            if request.url == ClaudeAccountQuota.resetCreditsURL { return await answers.send(request) }
+            return usage(Call(url: request.url?.absoluteString ?? "", body: ""))
+        }
+        let store = MemoryLogins(["claude:default": login("first", expiresIn: 86_400)])
+        let sessions = sessions(store)
+        func credits(after seconds: TimeInterval) async -> [ResetCredit]? {
+            await AccountQuotaLoader.load(
+                sources: [source("claude:default", .claude)],
+                now: now.addingTimeInterval(seconds), send: send, sessions: sessions
+            ).quotas.first?.resetCredits
+        }
+        let one = [ResetCredit(count: 1, expiresAt: nil)]
+
+        #expect(await credits(after: 0) == one)
+        #expect(await credits(after: 900) == one)
+        #expect(await answers.recorded().count == 1)
+
+        try? store.save(login("second", expiresIn: 86_400), sourceID: "claude:default")
+        #expect(await credits(after: 3_600) == one)
+        #expect(await credits(after: 4_500) == one)
+        #expect(await answers.recorded().count == 2)
+
+        // Another account never inherits them.
+        let other = AccountLogin(
+            accessToken: "other", refreshToken: nil, expiresAt: now.addingTimeInterval(86_400), email: "other@example.com"
+        )
+        try? store.save(other, sourceID: "claude:default")
+        #expect(await credits(after: 4_600) == [])
     }
 
     @Test("AGY keeps one Argon weekly row and drops a disabled or ambiguous one")
