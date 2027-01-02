@@ -38,7 +38,7 @@ Tactile tear-off desk calendar cover (drag down, swipe on trackpad, scroll wheel
 </p>
 
 ### Menu Bar Panel (Overview & All Sources)
-Optional compact macOS menu bar popover with configurable status-bar metric (**Cost** or **Tokens**), **Overview** (today's cost & tokens headline, 30-day totals, and active source share rings) and **All Sources** (provider-grouped cards with capsule usage bars and embedded Claude/Codex/AGY 5-hour & weekly limit bars), plus quick refresh and one-click jump to the desktop dashboard.
+Optional compact macOS menu bar popover with configurable status-bar metric (**Cost** or **Tokens**), **Overview** (today's cost & tokens headline, 30-day totals, and active source share rings) and **All Sources** (provider-grouped cards with capsule usage bars and embedded Claude/Codex/AGY 5-hour & weekly limit bars; drag a provider's header to reorder the groups), plus quick refresh and one-click jump to the desktop dashboard.
 
 <p align="center">
   <img src="docs/assets/screenshot-menubar-overview.png" alt="LocalUsage Menu Bar Panel — Overview" width="44%" valign="top" />

@@ -116,6 +116,7 @@ struct L10n {
     var quitButton: String { t("Quit LocalUsage", "退出 LocalUsage") }
     var panelIdleToday: String { t("No usage today", "今日无用量") }
     var panelScanning: String { t("Scanning…", "正在扫描…") }
+    var panelReorderHint: String { t("Drag to reorder", "拖动以调整顺序") }
     var panelNoSources: String { t("No enabled sources", "没有启用的数据源") }
     var metricYesterday: String { t("Yesterday", "昨天") }
     var metricLast30Days: String { t("Last 30 Days", "近 30 天") }

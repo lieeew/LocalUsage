@@ -17,7 +17,11 @@ struct MenuBarPanelView: View {
     @State private var contentHeight: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
 
+    /// Resets itself when the drag ends or is cancelled, so the reorder list can never get stuck open.
+    @GestureState private var providerDrag: ProviderDrag?
+
     private static let maxContentHeight: CGFloat = 470
+    private static let scrollAreaSpace = "panelScrollArea"
 
     var body: some View {
         let t = store.l10n
@@ -29,26 +33,34 @@ struct MenuBarPanelView: View {
             .padding([.horizontal, .top], 12)
             .padding(.bottom, 8)
 
-            ScrollView {
-                Group {
-                    switch tab {
-                    case .overview: overviewTab
-                    case .allSources: allSourcesTab
+            ScrollViewReader { scroll in
+                ScrollView {
+                    Group {
+                        switch tab {
+                        case .overview: overviewTab
+                        case .allSources: allSourcesTab(scroll: scroll)
+                        }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(key: PanelContentHeightKey.self, value: geo.size.height)
+                        }
+                    )
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(key: PanelContentHeightKey.self, value: geo.size.height)
-                    }
-                )
             }
             .scrollIndicators(.never)
             .frame(height: min(max(contentHeight, 60), Self.maxContentHeight))
             .onPreferenceChange(PanelContentHeightKey.self) { contentHeight = $0 }
             // Only the pill slides; swapping content/height animated would fight the window resize and flicker.
             .transaction { $0.animation = nil }
+            .overlay {
+                if let providerDrag {
+                    ProviderReorderList(providers: panelProviders, drag: providerDrag)
+                }
+            }
+            .coordinateSpace(.named(Self.scrollAreaSpace))
 
             footer
                 .transaction { $0.animation = nil }
@@ -236,9 +248,13 @@ struct MenuBarPanelView: View {
 
     // MARK: - All Sources tab
 
-    private var allSourcesTab: some View {
+    private var panelProviders: [ProviderKind] {
+        store.config.menuBarProviderOrder.filter { !store.snapshots(for: $0).isEmpty }
+    }
+
+    private func allSourcesTab(scroll: ScrollViewProxy) -> some View {
         let t = store.l10n
-        let providers = ProviderKind.allCases.filter { !store.snapshots(for: $0).isEmpty }
+        let providers = panelProviders
         return VStack(alignment: .leading, spacing: 14) {
             if providers.isEmpty {
                 Text(t.panelNoSources)
@@ -247,8 +263,16 @@ struct MenuBarPanelView: View {
             }
             ForEach(providers) { provider in
                 VStack(alignment: .leading, spacing: 8) {
-                    ProviderSectionHeader(provider: provider, title: provider.displayName)
-                        .padding(.horizontal, 2)
+                    Group {
+                        if providers.count > 1 {
+                            ProviderDragHeader(provider: provider)
+                                .help(t.panelReorderHint)
+                                .gesture(reorderGesture(for: provider, scroll: scroll))
+                        } else {
+                            ProviderSectionHeader(provider: provider, title: provider.displayName)
+                        }
+                    }
+                    .padding(.horizontal, 2)
                     ForEach(store.snapshots(for: provider)) { snap in
                         sourceGroupCard(snap)
                     }
@@ -256,6 +280,19 @@ struct MenuBarPanelView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func reorderGesture(for provider: ProviderKind, scroll: ScrollViewProxy) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.scrollAreaSpace))
+            .updating($providerDrag) { value, drag, _ in
+                drag = ProviderDrag(provider: provider, gesture: value)
+            }
+            .onEnded { value in
+                let drag = ProviderDrag(provider: provider, gesture: value)
+                store.moveMenuBarProvider(provider, to: drag.target(in: panelProviders))
+                // Once the groups are laid out in their new order, show where this one landed.
+                DispatchQueue.main.async { scroll.scrollTo(provider.id, anchor: .top) }
+            }
     }
 
     private func sourceGroupCard(_ snap: SourceUsageSnapshot) -> some View {

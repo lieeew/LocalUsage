@@ -489,6 +489,8 @@ public struct AppConfig: Codable, Hashable, Sendable {
     public var appearance: AppAppearance
     public var showMenuBarExtra: Bool
     public var menuBarMetric: MenuBarMetric
+    /// Order of the provider groups in the menu bar panel. Always holds every provider once.
+    public var menuBarProviderOrder: [ProviderKind]
     public var dailyReportEnabled: Bool
     /// Local time-of-day for the daily report notification, in minutes after midnight.
     public var dailyReportMinutes: Int
@@ -519,6 +521,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         case appearance
         case showMenuBarExtra
         case menuBarMetric
+        case menuBarProviderOrder
         case dailyReportEnabled
         case dailyReportMinutes
     }
@@ -531,6 +534,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         appearance: AppAppearance = .system,
         showMenuBarExtra: Bool = true,
         menuBarMetric: MenuBarMetric = .cost,
+        menuBarProviderOrder: [ProviderKind] = ProviderKind.allCases,
         dailyReportEnabled: Bool = true,
         dailyReportMinutes: Int = AppConfig.defaultDailyReportMinutes
     ) {
@@ -541,6 +545,7 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.appearance = appearance
         self.showMenuBarExtra = showMenuBarExtra
         self.menuBarMetric = menuBarMetric
+        self.menuBarProviderOrder = .complete(from: menuBarProviderOrder)
         self.dailyReportEnabled = dailyReportEnabled
         self.dailyReportMinutes = Self.clampedDailyReportMinutes(dailyReportMinutes)
     }
@@ -557,6 +562,8 @@ public struct AppConfig: Codable, Hashable, Sendable {
         self.appearance = (try? container.decodeIfPresent(AppAppearance.self, forKey: .appearance)) ?? .system
         self.showMenuBarExtra = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarExtra) ?? true
         self.menuBarMetric = (try? container.decodeIfPresent(MenuBarMetric.self, forKey: .menuBarMetric)) ?? .cost
+        let savedOrder = try container.decodeIfPresent([FailableDecodable<ProviderKind>].self, forKey: .menuBarProviderOrder) ?? []
+        self.menuBarProviderOrder = .complete(from: savedOrder.compactMap(\.value))
         self.dailyReportEnabled = try container.decodeIfPresent(Bool.self, forKey: .dailyReportEnabled) ?? true
         self.dailyReportMinutes = Self.clampedDailyReportMinutes(
             try container.decodeIfPresent(Int.self, forKey: .dailyReportMinutes) ?? Self.defaultDailyReportMinutes

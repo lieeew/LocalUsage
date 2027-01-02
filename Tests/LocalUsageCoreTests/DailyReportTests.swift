@@ -101,4 +101,32 @@ struct DailyReportTests {
         let decoded = try JSONDecoder().decode(AppConfig.self, from: JSONEncoder().encode(custom))
         #expect(decoded.menuBarMetric == .tokens)
     }
+
+    @Test("Menu bar provider order defaults, round-trips, and stays complete")
+    func menuBarProviderOrderConfig() throws {
+        func order(_ json: String) throws -> [ProviderKind] {
+            try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8)).menuBarProviderOrder
+        }
+        #expect(try order("{}") == ProviderKind.allCases)
+        // Removed providers and duplicates are dropped; missing ones are appended.
+        #expect(try order(#"{"menuBarProviderOrder":["cursor","grok","claude","cursor"]}"#)
+            == [.cursor, .claude, .codex, .opencode, .antigravity])
+
+        var custom = AppConfig()
+        custom.menuBarProviderOrder.move(.opencode, to: .claude)
+        let decoded = try JSONDecoder().decode(AppConfig.self, from: JSONEncoder().encode(custom))
+        #expect(decoded.menuBarProviderOrder == [.opencode, .claude, .codex, .antigravity, .cursor])
+    }
+
+    @Test("Moving a provider takes the target's place in both directions")
+    func moveProvider() {
+        var order: [ProviderKind] = [.claude, .codex, .opencode, .cursor]
+        order.move(.claude, to: .opencode)
+        #expect(order == [.codex, .opencode, .claude, .cursor])
+        order.move(.cursor, to: .codex)
+        #expect(order == [.cursor, .codex, .opencode, .claude])
+        order.move(.codex, to: .codex)
+        order.move(.antigravity, to: .codex)
+        #expect(order == [.cursor, .codex, .opencode, .claude])
+    }
 }

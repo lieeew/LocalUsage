@@ -384,6 +384,12 @@ final class UsageStore {
         AccountConfigManager.save(config)
     }
 
+    func moveMenuBarProvider(_ provider: ProviderKind, to target: ProviderKind) {
+        guard provider != target else { return }
+        config.menuBarProviderOrder.move(provider, to: target)
+        saveConfigOnly()
+    }
+
     func saveConfigAndRefresh() {
         AccountConfigManager.save(config)
         scheduleRefreshTimer()
